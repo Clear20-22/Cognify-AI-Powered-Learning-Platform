@@ -90,22 +90,18 @@ function Sidebar({
           sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         } ${sidebarOpen ? "w-64" : "lg:w-16"}`}
       >
-        <div className={sidebarOpen ? "p-6" : "p-2"}>
+        <div className={sidebarOpen ? "p-6" : "p-1"}>
           {/* Logo Section */}
-          <div
-            className={`mb-8 ${
-              sidebarOpen ? "flex items-center justify-between" : ""
-            }`}
-          >
+          <div className="mb-8 flex items-center justify-between">
             <div
               className={`flex items-center ${
-                sidebarOpen ? "space-x-3" : "justify-center"
+                sidebarOpen ? "space-x-3" : ""
               }`}
             >
               <div
-                className={`w-10 h-10 flex-shrink-0 ${currentTheme.logo} rounded-xl flex items-center justify-center`}
+                className={`${sidebarOpen ? "w-10 h-10" : "w-7 h-7"} flex-shrink-0 ${currentTheme.logo} rounded-xl flex items-center justify-center`}
               >
-                <SparklesIcon className={`w-6 h-6 ${currentTheme.logoIcon}`} />
+                <SparklesIcon className={`${sidebarOpen ? "w-6 h-6" : "w-4 h-4"} ${currentTheme.logoIcon}`} />
               </div>
               {sidebarOpen && (
                 <span className={`text-xl font-bold ${currentTheme.logoText}`}>
@@ -117,10 +113,22 @@ function Sidebar({
               <button
                 onClick={() => setSidebarOpen(false)}
                 className={`lg:hidden p-2 ${currentTheme.closeButton} rounded-lg flex-shrink-0`}
+                aria-label="Close sidebar"
               >
                 <XMarkIcon className="w-5 h-5" />
               </button>
             )}
+            <button
+              onClick={() => setSidebarOpen(!sidebarOpen)}
+              className={`hidden lg:flex items-center justify-center p-1.5 ${currentTheme.toggleButton} rounded-lg flex-shrink-0`}
+              title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+              aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3.5" y="5" width="17" height="14" rx="1.5" strokeWidth="1.8" />
+                <path d="M9 5v14" strokeWidth="1.8" />
+              </svg>
+            </button>
           </div>
 
           {/* Navigation Items */}
@@ -149,41 +157,6 @@ function Sidebar({
             })}
           </nav>
 
-          {/* Toggle Button (Desktop Only) */}
-          <div
-            className={`absolute bottom-6 left-0 right-0 ${
-              sidebarOpen ? "px-6" : "px-2"
-            }`}
-          >
-            <button
-              onClick={() => setSidebarOpen(!sidebarOpen)}
-              className={`hidden lg:flex w-full items-center ${
-                currentTheme.toggleButton
-              } rounded-xl font-medium transition-colors ${
-                sidebarOpen ? "px-4 py-3 space-x-3" : "p-3 justify-center"
-              }`}
-              title={sidebarOpen ? "Close sidebar" : "Open sidebar"}
-            >
-              <svg
-                className="w-5 h-5 flex-shrink-0"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d={
-                    sidebarOpen
-                      ? "M11 19l-7-7 7-7m8 14l-7-7 7-7"
-                      : "M13 5l7 7-7 7M5 5l7 7-7 7"
-                  }
-                />
-              </svg>
-              {sidebarOpen && <span>Close sidebar</span>}
-            </button>
-          </div>
         </div>
       </aside>
     </>

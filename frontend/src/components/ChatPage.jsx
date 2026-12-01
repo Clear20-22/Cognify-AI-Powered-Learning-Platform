@@ -917,6 +917,19 @@ function ChatPage({ onNavigate }) {
       >
         {/* Sidebar Header */}
         <div className="p-2 space-y-2 flex-shrink-0">
+          <div className="flex justify-end">
+            <button
+              onClick={() => setSidebarOpen(!sidebarOpen)}
+              className="p-2 text-red-100 hover:bg-red-800 rounded-lg transition-colors"
+              title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+              aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3.5" y="5" width="17" height="14" rx="1.5" strokeWidth="1.8" />
+                <path d="M9 5v14" strokeWidth="1.8" />
+              </svg>
+            </button>
+          </div>
           <button
             onClick={handleNewChat}
             className={`flex items-center w-full p-3 border border-red-700 hover:bg-red-800 rounded-lg transition-colors ${
@@ -1098,38 +1111,6 @@ function ChatPage({ onNavigate }) {
             {sidebarOpen && (
               <span className="text-sm text-red-100 ml-3">
                 Dashboard
-              </span>
-            )}
-          </button>
-
-          {/* Toggle Sidebar */}
-          <button
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-            className={`flex items-center w-full p-3 hover:bg-red-800 rounded-lg transition-colors ${
-              sidebarOpen ? "justify-start" : "justify-center"
-            }`}
-            title={sidebarOpen ? "Close sidebar" : "Open sidebar"}
-          >
-            <svg
-              className="w-5 h-5 text-red-300 flex-shrink-0"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d={
-                  sidebarOpen
-                    ? "M11 19l-7-7 7-7m8 14l-7-7 7-7"
-                    : "M13 5l7 7-7 7M5 5l7 7-7 7"
-                }
-              />
-            </svg>
-            {sidebarOpen && (
-              <span className="text-sm text-red-100 ml-3">
-                Close sidebar
               </span>
             )}
           </button>
