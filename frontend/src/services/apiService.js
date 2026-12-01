@@ -672,6 +672,101 @@ class ApiService {
     }
   }
 
+  // ARIK — Course Management API methods (FR-CRS)
+  getCourseAuthHeaders(json = false) {
+    const token = localStorage.getItem('access_token');
+    const headers = json ? { 'Content-Type': 'application/json' } : {};
+    if (token && token !== 'demo-token') {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    return headers;
+  }
+
+  async courseRequest(path, options = {}) {
+    const response = await fetch(`${this.baseURL}${path}`, options);
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.detail || `HTTP error! status: ${response.status}`);
+    }
+    if (response.status === 204) return { success: true };
+    return response.json();
+  }
+
+  async listCourses(query = '', owned = false) {
+    const params = new URLSearchParams();
+    if (query) params.set('q', query);
+    if (owned) params.set('owned', 'true');
+    return this.courseRequest(`/api/courses${params.toString() ? `?${params}` : ''}`, {
+      headers: this.getCourseAuthHeaders()
+    });
+  }
+
+  async createCourse(payload) {
+    return this.courseRequest('/api/courses', {
+      method: 'POST',
+      headers: this.getCourseAuthHeaders(true),
+      body: JSON.stringify(payload)
+    });
+  }
+
+  async getCourse(courseId) {
+    return this.courseRequest(`/api/courses/${courseId}`, {
+      headers: this.getCourseAuthHeaders()
+    });
+  }
+
+  async updateCourse(courseId, payload) {
+    return this.courseRequest(`/api/courses/${courseId}`, {
+      method: 'PATCH',
+      headers: this.getCourseAuthHeaders(true),
+      body: JSON.stringify(payload)
+    });
+  }
+
+  async deleteCourse(courseId) {
+    return this.courseRequest(`/api/courses/${courseId}`, {
+      method: 'DELETE',
+      headers: this.getCourseAuthHeaders()
+    });
+  }
+
+  async enrollCourse(courseId) {
+    return this.courseRequest(`/api/courses/${courseId}/enroll`, {
+      method: 'POST',
+      headers: this.getCourseAuthHeaders()
+    });
+  }
+
+  async unenrollCourse(courseId) {
+    return this.courseRequest(`/api/courses/${courseId}/enroll`, {
+      method: 'DELETE',
+      headers: this.getCourseAuthHeaders()
+    });
+  }
+
+  async getCourseStudents(courseId) {
+    return this.courseRequest(`/api/courses/${courseId}/students`, {
+      headers: this.getCourseAuthHeaders()
+    });
+  }
+
+  async removeCourseStudent(courseId, studentId) {
+    return this.courseRequest(`/api/courses/${courseId}/students/${studentId}`, {
+      method: 'DELETE',
+      headers: this.getCourseAuthHeaders()
+    });
+  }
+
+  async uploadCourseMaterial(courseId, file) {
+    const formData = new FormData();
+    formData.append('file', file);
+    return this.courseRequest(`/api/courses/${courseId}/materials`, {
+      method: 'POST',
+      headers: this.getCourseAuthHeaders(),
+      body: formData
+    });
+  }
+
   async getLatestQuizAttempt(docId, userId) {
     try {
       const token = localStorage.getItem('access_token');

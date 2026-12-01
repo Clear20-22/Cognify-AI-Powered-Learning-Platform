@@ -14,3 +14,7 @@ router.include_router(chat.router, tags=["Chat"])
 router.include_router(exams.router, tags=["Exams"])
 router.include_router(notes.router, tags=["Notes"])
 router.include_router(documents.router, tags=["Documents"])
+
+# ARIK — Course Management (FR-CRS)
+from app.api.v1 import courses
+router.include_router(courses.router, tags=["Courses"])

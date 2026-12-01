@@ -31,6 +31,22 @@ class IDataStore(ABC):
     @abstractmethod
     async def list_users(self, limit: int = 100) -> List[Dict[str, Any]]: ...
 
+    # Course methods (ARIK — FR-CRS)
+    @abstractmethod
+    async def add_course(self, course_id: str, course_data: Dict[str, Any]) -> Dict[str, Any]: ...
+
+    @abstractmethod
+    async def get_course(self, course_id: str) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def list_courses(self, limit: int = 100) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def update_course(self, course_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def delete_course(self, course_id: str) -> bool: ...
+
     # Chat methods
     @abstractmethod
     async def add_chat(self, chat_id: str, chat_data: Dict[str, Any]) -> Dict[str, Any]: ...
@@ -137,6 +153,22 @@ class MongoDataStore(BaseRepository, IDataStore):
 
     async def list_users(self, limit: int = 100) -> List[Dict]:
         return await self.list("users", {}, limit)
+
+    # Course methods (ARIK — FR-CRS)
+    async def add_course(self, course_id: str, course_data: Dict) -> Dict:
+        return await self.create("courses", course_id, course_data)
+
+    async def get_course(self, course_id: str) -> Optional[Dict]:
+        return await self.get_by_id("courses", course_id)
+
+    async def list_courses(self, limit: int = 100) -> List[Dict]:
+        return await self.list("courses", {}, limit)
+
+    async def update_course(self, course_id: str, updates: Dict) -> Optional[Dict]:
+        return await self.update("courses", course_id, updates)
+
+    async def delete_course(self, course_id: str) -> bool:
+        return await self.delete("courses", course_id)
 
     async def add_chat(self, chat_id: str, chat_data: Dict) -> Dict:
         return await self.create("chats", chat_id, chat_data)
