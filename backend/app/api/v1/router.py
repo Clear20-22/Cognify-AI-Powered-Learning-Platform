@@ -15,6 +15,9 @@ router.include_router(exams.router, tags=["Exams"])
 router.include_router(notes.router, tags=["Notes"])
 router.include_router(documents.router, tags=["Documents"])
 
+# Masum: live quiz HTTP routes (FR-RT-01..07).
+from app.api.v1.live import router as live_router
+router.include_router(live_router)
 # Assignments (AKRAM)
 from app.api.v1 import assignments  # noqa: E402
 router.include_router(assignments.router, tags=["Assignments"])
