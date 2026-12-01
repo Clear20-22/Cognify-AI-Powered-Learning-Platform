@@ -4,7 +4,6 @@ Password hashing, JWT token generation, and authentication helpers
 """
 
 import logging
-import re
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any
 from jose import JWTError, jwt
@@ -16,17 +15,14 @@ logger = logging.getLogger(__name__)
 # Password hashing context
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
-# Password policy (FR-AUTH-03)
-PASSWORD_MIN_LENGTH = 8
-PASSWORD_POLICY_MESSAGE = (
-    "Password must be at least 8 characters and include an uppercase letter, "
-    "a lowercase letter, and a digit"
-)
+# Keep the password rule simple while still rejecting very short passwords.
+PASSWORD_MIN_LENGTH = 6
+PASSWORD_POLICY_MESSAGE = "Password must be at least 6 characters"
 
 
 def validate_password_strength(password: str) -> str:
     """
-    Enforce the password policy.
+    Require a minimum password length.
 
     Args:
         password: Plain text password
@@ -37,12 +33,7 @@ def validate_password_strength(password: str) -> str:
     Raises:
         ValueError: If the password does not meet the policy
     """
-    if (
-        len(password) < PASSWORD_MIN_LENGTH
-        or not re.search(r"[A-Z]", password)
-        or not re.search(r"[a-z]", password)
-        or not re.search(r"\d", password)
-    ):
+    if len(password) < PASSWORD_MIN_LENGTH:
         raise ValueError(PASSWORD_POLICY_MESSAGE)
     return password
 

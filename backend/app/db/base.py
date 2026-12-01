@@ -92,6 +92,19 @@ class IDataStore(ABC):
     @abstractmethod
     async def delete_assignment(self, assignment_id: str) -> bool: ...
 
+    # Classroom methods
+    @abstractmethod
+    async def add_classroom(self, classroom_id: str, data: Dict[str, Any]) -> Dict[str, Any]: ...
+
+    @abstractmethod
+    async def get_classroom(self, classroom_id: str) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def list_classrooms(self, filters: Dict[str, Any], limit: int = 500) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def add_classroom_student(self, classroom_id: str, student_id: str) -> Optional[Dict[str, Any]]: ...
+
     # Submission methods (one submission per student per assignment)
     @abstractmethod
     async def save_submission(self, submission_id: str, data: Dict[str, Any]) -> Dict[str, Any]: ...
@@ -236,6 +249,22 @@ class MongoDataStore(BaseRepository, IDataStore):
 
     async def delete_assignment(self, assignment_id: str) -> bool:
         return await self.delete("assignments", assignment_id)
+
+    async def add_classroom(self, classroom_id: str, data: Dict) -> Dict:
+        return await self.create("classrooms", classroom_id, data)
+
+    async def get_classroom(self, classroom_id: str) -> Optional[Dict]:
+        return await self.get_by_id("classrooms", classroom_id)
+
+    async def list_classrooms(self, filters: Dict, limit: int = 500) -> List[Dict]:
+        return await self.list("classrooms", filters, limit)
+
+    async def add_classroom_student(self, classroom_id: str, student_id: str) -> Optional[Dict]:
+        await self.db["classrooms"].update_one(
+            {"_id": classroom_id},
+            {"$addToSet": {"student_ids": student_id}}
+        )
+        return await self.get_classroom(classroom_id)
 
     async def save_submission(self, submission_id: str, data: Dict) -> Dict:
         data["_id"] = submission_id

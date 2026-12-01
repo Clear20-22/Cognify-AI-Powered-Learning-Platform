@@ -29,6 +29,7 @@ class Assignment(BaseModel):
     """Assignment created by a teacher (FR-ASG-01)."""
 
     id: str = Field(..., description="Unique assignment identifier")
+    classroom_id: Optional[str] = Field(None, description="Classroom this assignment belongs to")
     course_id: Optional[str] = Field(None, description="Course this assignment belongs to (course module contract)")
     title: str = Field(..., description="Assignment title")
     description: str = Field("", description="Instructions for students")

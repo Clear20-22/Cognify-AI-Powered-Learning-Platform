@@ -13,6 +13,7 @@ import AuthModal from "./components/AuthModal";
 import ProfileSettings from "./components/ProfileSettings";
 import AdminUsers from "./components/AdminUsers";
 import Assignments from "./components/Assignments";
+import Classrooms from "./components/Classrooms";
 import TeacherDashboard from "./components/TeacherDashboard";
 import { AuthProvider, useAuth } from "./hooks/useAuth.jsx";
 import "./index.css";
@@ -199,6 +200,16 @@ function AppContent() {
           element={
             user ? (
               <Assignments onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
+        <Route
+          path="/classrooms"
+          element={
+            user ? (
+              <Classrooms onNavigate={handleNavigate} />
             ) : (
               <Navigate to="/" replace />
             )

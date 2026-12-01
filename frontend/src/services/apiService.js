@@ -548,6 +548,35 @@ class ApiService {
     });
   }
 
+  async classroomRequest(path, { method = 'GET', body } = {}) {
+    const response = await fetch(`${this.baseURL}/api/classrooms${path}`, {
+      method,
+      headers: this.authHeaders('Sign in to use classrooms'),
+      body: body && JSON.stringify(body)
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      if (response.status === 401) {
+        throw new Error('Your session expired. Please sign in again.');
+      }
+      const detail = data && (typeof data.detail === 'string' ? data.detail : data.detail?.[0]?.msg);
+      throw new Error(detail || `HTTP error! status: ${response.status}`);
+    }
+    return data;
+  }
+
+  async listClassrooms() {
+    return this.classroomRequest('');
+  }
+
+  async createClassroom(fields) {
+    return this.classroomRequest('', { method: 'POST', body: fields });
+  }
+
+  async joinClassroom(joinCode) {
+    return this.classroomRequest('/join', { method: 'POST', body: { join_code: joinCode } });
+  }
+
   // Assignment API methods (FR-ASG-01..08)
   // `body` is either a plain object (sent as JSON) or FormData (multipart, for files).
   async assignmentRequest(path, { method = 'GET', body } = {}) {

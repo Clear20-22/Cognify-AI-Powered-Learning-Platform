@@ -24,6 +24,12 @@ export function AuthProvider({ children }) {
         const response = await fetch(`${API_URL}/api/auth/me`, {
           headers: { Authorization: `Bearer ${token}` },
         });
+        if (response.status === 401 || response.status === 403) {
+          setUser(null);
+          localStorage.removeItem("user");
+          localStorage.removeItem("access_token");
+          return;
+        }
         if (!response.ok) return;
         const data = await response.json();
         const refreshed = {

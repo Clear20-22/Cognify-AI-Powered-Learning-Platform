@@ -3,7 +3,7 @@ API v1 Router - Main router combining all v1 endpoints
 """
 
 from fastapi import APIRouter
-from app.api.v1 import auth, users, chat, exams, notes, documents
+from app.api.v1 import auth, users, chat, exams, notes, documents, classrooms
 
 router = APIRouter(prefix="/api")
 
@@ -14,6 +14,7 @@ router.include_router(chat.router, tags=["Chat"])
 router.include_router(exams.router, tags=["Exams"])
 router.include_router(notes.router, tags=["Notes"])
 router.include_router(documents.router, tags=["Documents"])
+router.include_router(classrooms.router, tags=["Classrooms"])
 
 # Masum: live quiz HTTP routes (FR-RT-01..07).
 from app.api.v1.live import router as live_router

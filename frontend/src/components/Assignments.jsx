@@ -18,14 +18,25 @@ const STUDENT_TABS = [
 // Assignments (FR-ASG-01..08): teachers create and grade, students submit.
 // Teachers and admins get the management view; students get their own view.
 function Assignments({ onNavigate }) {
-  const { hasRole, isDemo } = useAuth();
-  const isTeacher = hasRole("teacher", "admin");
+  const { user, hasRole, isDemo } = useAuth();
+  const isAdmin = hasRole("admin");
+  const isAccountTeacher = hasRole("teacher");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [assignments, setAssignments] = useState([]);
+  const [classrooms, setClassrooms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   // The teacher dashboard links here with { openId } to open one assignment directly
-  const openId = useLocation().state?.openId;
+  const location = useLocation();
+  const openId = location.state?.openId;
+  const classroomId = new URLSearchParams(location.search).get("classroom_id");
+  const selectedClassroom = classrooms.find((classroom) => classroom.id === classroomId);
+  const isTeacher = isAdmin || (classroomId
+    ? selectedClassroom?.teacher_id === user?.id
+    : isAccountTeacher);
+  const assignmentClassrooms = isAdmin
+    ? classrooms
+    : classrooms.filter((classroom) => classroom.teacher_id === user?.id);
   const [view, setView] = useState(
     openId ? { mode: "detail", id: openId } : { mode: "list", id: null }
   ); // list | create | edit | detail
@@ -36,6 +47,8 @@ function Assignments({ onNavigate }) {
       setLoading(true);
       const data = await apiService.listAssignments();
       setAssignments(data.assignments || []);
+      const classroomData = await apiService.listClassrooms();
+      setClassrooms(classroomData.classrooms || []);
       setError(null);
     } catch (err) {
       setError(err.message);
@@ -68,10 +81,12 @@ function Assignments({ onNavigate }) {
     loadAssignments();
   };
 
-  const visible = isTeacher || tab === "all"
+  const visibleAssignments = isTeacher || tab === "all"
     ? assignments
     : assignments.filter((a) => a.my_status === tab);
-
+  const visible = classroomId
+    ? visibleAssignments.filter((assignment) => assignment.classroom_id === classroomId)
+    : visibleAssignments;
   const totals = {
     submissions: assignments.reduce((sum, a) => sum + (a.submission_count || 0), 0),
     awaiting: assignments.reduce((sum, a) => sum + (a.awaiting_review || 0), 0),
@@ -80,11 +95,12 @@ function Assignments({ onNavigate }) {
 
   const renderContent = () => {
     if (view.mode === "create") {
-      return <AssignmentForm onSaved={upsert} onCancel={() => setView({ mode: "list", id: null })} />;
+      return <AssignmentForm classrooms={assignmentClassrooms} classroomId={classroomId || ""}
+        onSaved={upsert} onCancel={() => setView({ mode: "list", id: null })} />;
     }
     if (view.mode === "edit" && selected) {
       return (
-        <AssignmentForm assignment={selected} onSaved={upsert}
+        <AssignmentForm assignment={selected} classrooms={assignmentClassrooms} onSaved={upsert}
           onCancel={() => setView({ mode: "detail", id: selected.id })} />
       );
     }
@@ -93,7 +109,7 @@ function Assignments({ onNavigate }) {
         <AssignmentDetail
           key={selected.id}
           assignment={selected}
-          isTeacher={isTeacher}
+          isTeacher={isAdmin || selected.teacher_id === user?.id}
           onBack={backToList}
           onEdit={() => setView({ mode: "edit", id: selected.id })}
           onDeleted={(id) => {
@@ -109,7 +125,9 @@ function Assignments({ onNavigate }) {
       <>
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h2 className="text-3xl font-bold text-gray-900 mb-2">Assignments</h2>
+            <h2 className="text-3xl font-bold text-gray-900 mb-2">
+              {selectedClassroom ? `${selectedClassroom.name} assignments` : "Assignments"}
+            </h2>
             <p className="text-gray-600">
               {isTeacher
                 ? `${assignments.length} assignment${assignments.length === 1 ? "" : "s"} · ${totals.submissions} submissions · ${totals.awaiting} awaiting review`
@@ -149,9 +167,11 @@ function Assignments({ onNavigate }) {
         ) : visible.length === 0 ? (
           <p className="text-center text-gray-600 py-16">
             {isTeacher
-              ? "No assignments yet. Create one with “New assignment”."
+              ? classroomId
+                ? "No assignments in this classroom yet. Create one to share it with students."
+                : "No assignments yet. Create one with “New assignment”."
               : tab === "all"
-              ? "No assignments yet."
+              ? classroomId ? "No assignments in this classroom yet." : "No assignments yet."
               : `No ${tab} assignments.`}
           </p>
         ) : (
@@ -199,7 +219,7 @@ function Assignments({ onNavigate }) {
   return (
     <div className="min-h-screen bg-gray-50">
       <Sidebar sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen}
-        onNavigate={onNavigate} currentPage="assignments" theme="white" />
+        onNavigate={onNavigate} currentPage="classrooms" theme="white" />
 
       <div className={`transition-all duration-300 min-h-screen ${sidebarOpen ? "lg:ml-64" : "lg:ml-16"}`}>
         {/* Mobile Header */}
@@ -207,11 +227,19 @@ function Assignments({ onNavigate }) {
           <button onClick={() => setSidebarOpen(true)} className="p-2 hover:bg-gray-100 rounded-lg" aria-label="Open menu">
             <Bars3Icon className="w-6 h-6" />
           </button>
-          <h1 className="text-lg font-bold">Assignments</h1>
+          <h1 className="text-lg font-bold">{selectedClassroom ? selectedClassroom.name : "Assignments"}</h1>
           <div className="w-10"></div>
         </div>
 
-        <div className="px-6 py-8">{renderContent()}</div>
+        <div className="px-6 py-8">
+          {classroomId && view.mode === "list" && (
+            <button type="button" onClick={() => onNavigate("classrooms")}
+              className="mb-5 text-sm font-medium text-red-700 hover:text-red-800">
+              ← Back to classrooms
+            </button>
+          )}
+          {renderContent()}
+        </div>
       </div>
     </div>
   );

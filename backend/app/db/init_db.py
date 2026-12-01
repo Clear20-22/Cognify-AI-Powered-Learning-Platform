@@ -17,6 +17,7 @@ class InMemoryDataStore(IDataStore):
         self.exams: Dict[str, Dict[str, Any]] = {}
         self.notes: Dict[str, Dict[str, Any]] = {}
         self.assignments: Dict[str, Dict[str, Any]] = {}
+        self.classrooms: Dict[str, Dict[str, Any]] = {}
         self.submissions: Dict[str, Dict[str, Any]] = {}
         self.files: Dict[str, Dict[str, Any]] = {}
 
@@ -164,6 +165,26 @@ class InMemoryDataStore(IDataStore):
 
     async def delete_assignment(self, assignment_id: str) -> bool:
         return self.assignments.pop(assignment_id, None) is not None
+
+    # Classroom methods
+    async def add_classroom(self, classroom_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        data["id"] = classroom_id
+        data["created_at"] = datetime.now().isoformat()
+        self.classrooms[classroom_id] = data
+        return data
+
+    async def get_classroom(self, classroom_id: str) -> Optional[Dict[str, Any]]:
+        return self.classrooms.get(classroom_id)
+
+    async def list_classrooms(self, filters: Dict[str, Any], limit: int = 500) -> List[Dict[str, Any]]:
+        matching = [c for c in self.classrooms.values() if self._matches(c, filters)]
+        return sorted(matching, key=lambda x: x.get("created_at", ""), reverse=True)[:limit]
+
+    async def add_classroom_student(self, classroom_id: str, student_id: str) -> Optional[Dict[str, Any]]:
+        classroom = self.classrooms.get(classroom_id)
+        if classroom is not None and student_id not in classroom["student_ids"]:
+            classroom["student_ids"].append(student_id)
+        return classroom
 
     # Submission methods
     async def save_submission(self, submission_id: str, data: Dict[str, Any]) -> Dict[str, Any]:

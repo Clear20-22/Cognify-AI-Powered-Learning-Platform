@@ -10,12 +10,7 @@ const ROLE_LABELS = {
   admin: "Admin",
 };
 
-// Mirrors the backend password policy (FR-AUTH-03)
-const isStrongPassword = (password) =>
-  password.length >= 8 &&
-  /[A-Z]/.test(password) &&
-  /[a-z]/.test(password) &&
-  /\d/.test(password);
+const isValidPassword = (password) => password.length >= 6;
 
 function StatusMessage({ status }) {
   if (!status) return null;
@@ -98,10 +93,10 @@ function ProfileSettings({ onNavigate }) {
       setPasswordStatus({ type: "error", text: "Enter your current password" });
       return;
     }
-    if (!isStrongPassword(passwords.next)) {
+    if (!isValidPassword(passwords.next)) {
       setPasswordStatus({
         type: "error",
-        text: "New password must be at least 8 characters and include an uppercase letter, a lowercase letter, and a digit",
+        text: "New password must be at least 6 characters",
       });
       return;
     }
@@ -277,15 +272,13 @@ function ProfileSettings({ onNavigate }) {
                     value={passwords[field.name]}
                     onChange={handlePasswordChange}
                     autoComplete={field.autoComplete}
+                    minLength={field.name === "current" ? undefined : 6}
                     maxLength={128}
                     className={inputClass}
                   />
                 </div>
               ))}
-              <p className="text-xs text-gray-500">
-                At least 8 characters, with an uppercase letter, a lowercase
-                letter, and a digit.
-              </p>
+              <p className="text-xs text-gray-500">New passwords must be at least 6 characters.</p>
               <StatusMessage status={passwordStatus} />
               <button
                 type="submit"

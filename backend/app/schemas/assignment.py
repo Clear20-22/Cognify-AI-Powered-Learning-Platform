@@ -38,9 +38,10 @@ class AssignmentCreate(BaseModel):
     deadline: datetime = Field(..., description="ISO 8601; naive values are treated as UTC")
     max_marks: float = Field(..., gt=0, le=1000)
     allow_late: bool = Field(False)
+    classroom_id: Optional[str] = Field(None, max_length=100)
     course_id: Optional[str] = Field(None, max_length=100)
 
-    _clean = field_validator("title", "description", "course_id")(_clean_text)
+    _clean = field_validator("title", "description", "classroom_id", "course_id")(_clean_text)
     _deadline = field_validator("deadline")(_future_deadline)
 
     @field_validator("title")
@@ -59,9 +60,10 @@ class AssignmentUpdate(BaseModel):
     deadline: Optional[datetime] = Field(None)
     max_marks: Optional[float] = Field(None, gt=0, le=1000)
     allow_late: Optional[bool] = Field(None)
+    classroom_id: Optional[str] = Field(None, max_length=100)
     course_id: Optional[str] = Field(None, max_length=100)
 
-    _clean = field_validator("title", "description", "course_id")(_clean_text)
+    _clean = field_validator("title", "description", "classroom_id", "course_id")(_clean_text)
     _deadline = field_validator("deadline")(_future_deadline)
 
 
@@ -102,6 +104,7 @@ class AssignmentResponse(BaseModel):
     """An assignment, with teacher-side counts or the student's own status."""
 
     id: str
+    classroom_id: Optional[str] = None
     course_id: Optional[str] = None
     title: str
     description: str = ""

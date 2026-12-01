@@ -29,7 +29,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/assignments")
 
 teacher_or_admin = require_role(UserRole.TEACHER, UserRole.ADMIN)
-student_only = require_role(UserRole.STUDENT)
 
 
 def _http_error(error: Exception) -> HTTPException:
@@ -72,13 +71,15 @@ async def create_assignment(
     max_marks: float = Form(...),
     description: str = Form(""),
     allow_late: bool = Form(False),
+    classroom_id: Optional[str] = Form(None),
     course_id: Optional[str] = Form(None),
     files: List[UploadFile] = File(default=[]),
-    teacher: dict = Depends(teacher_or_admin),
+    teacher: dict = Depends(get_current_active_user),
     service: AssignmentService = Depends(get_assignment_service)
 ):
     """
-    Create an assignment with optional supporting files (FR-ASG-01). Teachers and admins only.
+    Create an assignment for a classroom you own. Legacy teacher/admin accounts may also
+    create unlinked assignments.
 
     Sent as multipart/form-data. Files: PDF, DOCX, PPTX, ZIP, PNG, JPG or TXT, up to 20 MB each.
     """
@@ -89,6 +90,7 @@ async def create_assignment(
             deadline=deadline,
             max_marks=max_marks,
             allow_late=allow_late,
+            classroom_id=classroom_id,
             course_id=course_id,
         )
     except ValidationError as e:
@@ -160,7 +162,7 @@ async def get_assignment(
 async def update_assignment(
     assignment_id: str,
     request: AssignmentUpdate,
-    teacher: dict = Depends(teacher_or_admin),
+    teacher: dict = Depends(get_current_active_user),
     service: AssignmentService = Depends(get_assignment_service)
 ):
     """Edit your own assignment. Only the fields sent are changed."""
@@ -176,7 +178,7 @@ async def update_assignment(
 @router.delete("/{assignment_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_assignment(
     assignment_id: str,
-    teacher: dict = Depends(teacher_or_admin),
+    teacher: dict = Depends(get_current_active_user),
     service: AssignmentService = Depends(get_assignment_service)
 ):
     """Delete your own assignment with all its files and submissions."""
@@ -209,7 +211,7 @@ async def submit_assignment(
     assignment_id: str,
     text: str = Form("", max_length=20000),
     file: Optional[UploadFile] = File(None),
-    student: dict = Depends(student_only),
+    student: dict = Depends(get_current_active_user),
     service: AssignmentService = Depends(get_assignment_service)
 ):
     """
@@ -228,7 +230,7 @@ async def submit_assignment(
 @router.get("/{assignment_id}/submission", response_model=Optional[SubmissionResponse])
 async def get_my_submission(
     assignment_id: str,
-    student: dict = Depends(student_only),
+    student: dict = Depends(get_current_active_user),
     service: AssignmentService = Depends(get_assignment_service)
 ):
     """Your own submission with marks and feedback once graded (FR-ASG-08); null if none."""
@@ -242,7 +244,7 @@ async def get_my_submission(
 @router.get("/{assignment_id}/submissions", response_model=SubmissionListResponse)
 async def list_submissions(
     assignment_id: str,
-    teacher: dict = Depends(teacher_or_admin),
+    teacher: dict = Depends(get_current_active_user),
     service: AssignmentService = Depends(get_assignment_service)
 ):
     """All submissions for your assignment (FR-ASG-06)."""
@@ -258,7 +260,7 @@ async def grade_submission(
     assignment_id: str,
     submission_id: str,
     request: GradeRequest,
-    teacher: dict = Depends(teacher_or_admin),
+    teacher: dict = Depends(get_current_active_user),
     service: AssignmentService = Depends(get_assignment_service)
 ):
     """Give marks and feedback; marks must be between 0 and the max marks (FR-ASG-06, FR-ASG-07)."""

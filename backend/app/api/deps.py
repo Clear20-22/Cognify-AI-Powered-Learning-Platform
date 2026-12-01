@@ -18,6 +18,7 @@ from app.services.note_service import NoteService
 from app.services.pdf_service import PDFService
 from app.services.document_service import DocumentService
 from app.services.assignment_service import AssignmentService
+from app.services.classroom_service import ClassroomService
 
 settings = get_settings()
 security = HTTPBearer(auto_error=False)
@@ -88,6 +89,12 @@ def get_assignment_service(
 ) -> AssignmentService:
     """Get assignment service instance."""
     return AssignmentService(data_store)
+
+
+def get_classroom_service(
+    data_store: MongoDataStore = Depends(get_data_store)
+) -> ClassroomService:
+    return ClassroomService(data_store)
 
 
 async def get_current_user(

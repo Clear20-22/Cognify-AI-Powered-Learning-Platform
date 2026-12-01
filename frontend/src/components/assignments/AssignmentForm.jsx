@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Link } from "react-router-dom";
 import { apiService } from "../../services/apiService";
 import {
   ACCEPT_ATTRIBUTE,
@@ -9,7 +10,7 @@ import {
 } from "./format";
 
 // Create a new assignment, or edit one when `assignment` is given (FR-ASG-01)
-function AssignmentForm({ assignment, onSaved, onCancel }) {
+function AssignmentForm({ assignment, classrooms = [], classroomId = "", onSaved, onCancel }) {
   const isEdit = Boolean(assignment);
   const [form, setForm] = useState({
     title: assignment?.title || "",
@@ -17,6 +18,7 @@ function AssignmentForm({ assignment, onSaved, onCancel }) {
     deadline: assignment ? toLocalInput(assignment.deadline) : "",
     maxMarks: assignment ? String(assignment.max_marks) : "100",
     allowLate: assignment?.allow_late || false,
+    classroomId: assignment?.classroom_id || classroomId,
     courseId: assignment?.course_id || "",
   });
   const [files, setFiles] = useState([]);
@@ -47,6 +49,7 @@ function AssignmentForm({ assignment, onSaved, onCancel }) {
 
   const validate = () => {
     if (!form.title.trim()) return "Title is required";
+    if (!isEdit && !form.classroomId) return "Choose a classroom for this assignment";
     if (!form.deadline) return "Choose a deadline";
     // An unchanged past deadline is fine when editing (e.g. only enabling late submissions)
     const deadlineChanged = !isEdit || form.deadline !== toLocalInput(assignment.deadline);
@@ -72,6 +75,7 @@ function AssignmentForm({ assignment, onSaved, onCancel }) {
       deadline: new Date(form.deadline).toISOString(),
       max_marks: Number(form.maxMarks),
       allow_late: form.allowLate,
+      classroom_id: form.classroomId,
       course_id: form.courseId.trim(),
     };
 
@@ -86,6 +90,7 @@ function AssignmentForm({ assignment, onSaved, onCancel }) {
           deadline: new Date(assignment.deadline).toISOString(),
           max_marks: assignment.max_marks,
           allow_late: assignment.allow_late,
+          classroom_id: assignment.classroom_id || "",
           course_id: assignment.course_id || "",
         };
         const changes = Object.fromEntries(
@@ -142,6 +147,22 @@ function AssignmentForm({ assignment, onSaved, onCancel }) {
           <input id="asg-marks" type="number" min="1" max="1000" step="any" value={form.maxMarks}
             onChange={update("maxMarks")} className={inputClass} />
         </div>
+      </div>
+
+      <div>
+        <label htmlFor="asg-classroom" className={labelClass}>Classroom</label>
+        <select id="asg-classroom" value={form.classroomId} onChange={update("classroomId")}
+          className={inputClass}>
+          <option value="">Select a classroom</option>
+          {classrooms.map((classroom) => (
+            <option key={classroom.id} value={classroom.id}>{classroom.name}</option>
+          ))}
+        </select>
+        {classrooms.length === 0 && !isEdit && (
+          <p className="mt-2 text-sm text-gray-500">
+            Create a <Link to="/classrooms" className="font-medium text-red-700 hover:underline">classroom</Link> before posting an assignment.
+          </p>
+        )}
       </div>
 
       <div>

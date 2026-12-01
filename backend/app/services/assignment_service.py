@@ -6,8 +6,8 @@ Permissions:
 - Admins can manage every assignment.
 - Students submit and see their own submission and marks.
 
-Until the course module exists, every student can see every assignment.
-`_student_visibility_filters` is the single place to plug in course enrollment.
+Unlinked legacy assignments remain visible to all students. Classroom assignments
+are visible only to students enrolled in that classroom.
 """
 
 import logging
@@ -111,15 +111,24 @@ class AssignmentService:
     def _can_manage(user: Dict[str, Any], assignment: Dict[str, Any]) -> bool:
         return user.get("role") == UserRole.ADMIN.value or assignment.get("teacher_id") == _user_id(user)
 
-    @staticmethod
-    def _student_visibility_filters(user: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Data-store filters for the assignments a student may see.
+    async def _student_can_view(self, user: Dict[str, Any], assignment: Dict[str, Any]) -> bool:
+        classroom_id = assignment.get("classroom_id")
+        if not classroom_id:
+            return user.get("role") == UserRole.STUDENT.value
+        classroom = await self.data_store.get_classroom(classroom_id)
+        return bool(classroom and _user_id(user) in classroom.get("student_ids", []))
 
-        Course enrollment does not exist yet, so students see every assignment.
-        When the course module ships, restrict this to the student's enrolled course_ids.
-        """
-        return {}
+    async def _validate_classroom(self, user: Dict[str, Any], classroom_id: Optional[str]) -> None:
+        if not classroom_id:
+            return
+        classroom = await self.data_store.get_classroom(classroom_id)
+        if not classroom:
+            raise LookupError("Classroom not found")
+        if (
+            user.get("role") != UserRole.ADMIN.value
+            and classroom.get("teacher_id") != _user_id(user)
+        ):
+            raise PermissionError("You can only assign work to your own classrooms")
 
     @staticmethod
     def _submission_id(assignment_id: str, student_id: str) -> str:
@@ -133,15 +142,9 @@ class AssignmentService:
 
     async def _get_viewable(self, user: Dict[str, Any], assignment_id: str) -> Dict[str, Any]:
         assignment = await self._get_or_404(assignment_id)
-        role = user.get("role")
-        if role == UserRole.STUDENT.value:
-            filters = self._student_visibility_filters(user)
-            if all(assignment.get(key) == value for key, value in filters.items()):
-                return assignment
-            raise PermissionError("You do not have access to this assignment")
-        if self._can_manage(user, assignment):
+        if self._can_manage(user, assignment) or await self._student_can_view(user, assignment):
             return assignment
-        raise PermissionError("You can only access your own assignments")
+        raise PermissionError("You do not have access to this assignment")
 
     async def _get_manageable(self, user: Dict[str, Any], assignment_id: str) -> Dict[str, Any]:
         assignment = await self._get_or_404(assignment_id)
@@ -164,9 +167,15 @@ class AssignmentService:
         fields: Dict[str, Any],
         files: List[Tuple[str, bytes]]
     ) -> Dict[str, Any]:
-        """Create an assignment with optional supporting files (FR-ASG-01)."""
+        """Create an assignment in an owned classroom (FR-ASG-01)."""
         if len(files) > MAX_ATTACHMENTS:
             raise ValueError(f"At most {MAX_ATTACHMENTS} supporting files are allowed")
+
+        if not fields.get("classroom_id") and teacher.get("role") not in {
+            UserRole.TEACHER.value, UserRole.ADMIN.value,
+        }:
+            raise PermissionError("Create an assignment inside a classroom you own")
+        await self._validate_classroom(teacher, fields.get("classroom_id"))
 
         # Validate every file before storing any of them
         for filename, data in files:
@@ -175,6 +184,7 @@ class AssignmentService:
 
         assignment_id = f"asg_{generate_uuid()}"
         data = {
+            "classroom_id": fields.get("classroom_id") or None,
             "course_id": fields.get("course_id") or None,
             "title": fields["title"],
             "description": fields.get("description") or "",
@@ -194,36 +204,26 @@ class AssignmentService:
         Assignments for the current user: a teacher's own (with submission counts),
         all for admins, and visible ones with the student's own status for students (FR-ASG-02).
         """
-        role = user.get("role")
-        if role == UserRole.STUDENT.value:
-            assignments = await self.data_store.list_assignments(self._student_visibility_filters(user))
-            own = {
-                sub["assignment_id"]: sub
-                for sub in await self.data_store.list_submissions({"student_id": _user_id(user)})
-            }
-            result = []
-            for assignment in assignments:
-                item = self._with_deadline_flag(assignment)
-                submission = own.get(assignment["id"])
-                item["my_status"] = submission["status"] if submission else SubmissionStatus.PENDING.value
-                item["my_submitted_at"] = submission["submitted_at"] if submission else None
-                # Marks are visible only once graded (FR-ASG-08)
-                if submission and submission["status"] == SubmissionStatus.GRADED.value:
-                    item["my_marks"] = submission.get("marks")
-                result.append(item)
-            return result
-
-        filters = {} if role == UserRole.ADMIN.value else {"teacher_id": _user_id(user)}
-        assignments = await self.data_store.list_assignments(filters)
+        assignments = await self.data_store.list_assignments({})
         result = []
         for assignment in assignments:
             item = self._with_deadline_flag(assignment)
-            submissions = await self.data_store.list_submissions({"assignment_id": assignment["id"]})
-            graded = sum(1 for s in submissions if s["status"] == SubmissionStatus.GRADED.value)
-            item["submission_count"] = len(submissions)
-            item["graded_count"] = graded
-            item["awaiting_review"] = len(submissions) - graded
-            result.append(item)
+            if self._can_manage(user, assignment):
+                submissions = await self.data_store.list_submissions({"assignment_id": assignment["id"]})
+                graded = sum(1 for s in submissions if s["status"] == SubmissionStatus.GRADED.value)
+                item["submission_count"] = len(submissions)
+                item["graded_count"] = graded
+                item["awaiting_review"] = len(submissions) - graded
+                result.append(item)
+            elif await self._student_can_view(user, assignment):
+                own = await self.data_store.get_submission(
+                    self._submission_id(assignment["id"], _user_id(user))
+                )
+                item["my_status"] = own["status"] if own else SubmissionStatus.PENDING.value
+                item["my_submitted_at"] = own["submitted_at"] if own else None
+                if own and own["status"] == SubmissionStatus.GRADED.value:
+                    item["my_marks"] = own.get("marks")
+                result.append(item)
         return result
 
     async def get_assignment(self, user: Dict[str, Any], assignment_id: str) -> Dict[str, Any]:
@@ -239,6 +239,9 @@ class AssignmentService:
         """Edit an assignment the user owns."""
         await self._get_manageable(user, assignment_id)
 
+        if "classroom_id" in updates:
+            await self._validate_classroom(user, updates["classroom_id"])
+
         if "max_marks" in updates:
             graded = await self.data_store.list_submissions(
                 {"assignment_id": assignment_id, "status": SubmissionStatus.GRADED.value}
@@ -250,8 +253,9 @@ class AssignmentService:
                 )
         if updates.get("deadline") is not None:
             updates["deadline"] = updates["deadline"].isoformat()
-        if "course_id" in updates:
-            updates["course_id"] = updates["course_id"] or None
+        for field in ("classroom_id", "course_id"):
+            if field in updates:
+                updates[field] = updates[field] or None
 
         assignment = await self.data_store.update_assignment(assignment_id, updates)
         return self._with_deadline_flag(assignment)
@@ -293,7 +297,11 @@ class AssignmentService:
         Submit or resubmit (FR-ASG-03, FR-ASG-04, FR-ASG-05).
         The latest submission replaces the earlier one; a graded submission is final.
         """
-        assignment = await self._get_viewable(student, assignment_id)
+        assignment = await self._get_or_404(assignment_id)
+        if self._can_manage(student, assignment):
+            raise PermissionError("You cannot submit to your own assignment")
+        if not await self._student_can_view(student, assignment):
+            raise PermissionError("Join the classroom before submitting this assignment")
         text = (text or "").strip()
         if not text and not upload:
             raise ValueError("Add a text answer or a file")
@@ -334,7 +342,9 @@ class AssignmentService:
 
     async def get_own_submission(self, student: Dict[str, Any], assignment_id: str) -> Optional[Dict[str, Any]]:
         """The student's own submission, including marks and feedback once graded (FR-ASG-08)."""
-        await self._get_viewable(student, assignment_id)
+        assignment = await self._get_viewable(student, assignment_id)
+        if self._can_manage(student, assignment):
+            raise PermissionError("Teachers cannot access a student submission for their own assignment")
         return await self.data_store.get_submission(self._submission_id(assignment_id, _user_id(student)))
 
     async def list_submissions(self, user: Dict[str, Any], assignment_id: str) -> List[Dict[str, Any]]:
