@@ -12,6 +12,7 @@ import PracticeTest from "./components/PracticeTest";
 import AuthModal from "./components/AuthModal";
 import ProfileSettings from "./components/ProfileSettings";
 import AdminUsers from "./components/AdminUsers";
+import Assignments from "./components/Assignments";
 import { AuthProvider, useAuth } from "./hooks/useAuth.jsx";
 import "./index.css";
 import LiveQuiz, { LiveQuizNavigation } from "./components/LiveQuiz.jsx";
@@ -192,6 +193,16 @@ function AppContent() {
         {/* Masum: each live page enforces its account role. */}
         <Route path="/live" element={user ? <LiveQuiz /> : <Navigate to="/" replace />} />
         <Route path="/live/host" element={user ? <LiveQuizHost /> : <Navigate to="/" replace />} />
+        <Route
+          path="/assignments"
+          element={
+            user ? (
+              <Assignments onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </div>
