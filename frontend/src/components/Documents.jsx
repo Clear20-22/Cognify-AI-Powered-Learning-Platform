@@ -150,7 +150,7 @@ const renderFormattedText = (text) => {
 };
 
 function Documents({ onNavigate }) {
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const userId = useUserId();
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -344,12 +344,6 @@ function Documents({ onNavigate }) {
     }
   };
 
-  const handleSignOut = async () => {
-    await signOut();
-    if (onNavigate) {
-      onNavigate("landing");
-    }
-  };
 
   const handleQuizAnswerSelect = (questionIndex, answer) => {
     if (quizSubmitted) return; // Don't allow changes after submission
@@ -487,12 +481,6 @@ function Documents({ onNavigate }) {
                 </h1>
               </div>
 
-              <button
-                onClick={handleSignOut}
-                className="px-4 py-2 text-sm text-gray-700 hover:text-red-600 font-medium transition-colors"
-              >
-                Sign Out
-              </button>
             </div>
           </div>
         </nav>

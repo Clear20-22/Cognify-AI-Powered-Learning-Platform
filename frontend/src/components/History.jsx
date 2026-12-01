@@ -14,7 +14,7 @@ import {
 } from "@heroicons/react/24/outline";
 
 function History({ onNavigate }) {
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const userId = useUserId();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -73,12 +73,6 @@ function History({ onNavigate }) {
     }
   };
 
-  const handleSignOut = async () => {
-    await signOut();
-    if (onNavigate) {
-      onNavigate("landing");
-    }
-  };
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 via-white to-red-50/30">
@@ -105,12 +99,6 @@ function History({ onNavigate }) {
                 <h1 className="text-3xl font-bold text-gray-900">History</h1>
                 <p className="text-gray-600 mt-1">Review your past chats and exam results</p>
               </div>
-              <button
-                onClick={handleSignOut}
-                className="px-6 py-2.5 text-sm text-gray-700 hover:text-red-600 font-medium transition-colors border border-gray-300 hover:border-red-600 rounded-xl"
-              >
-                Sign Out
-              </button>
             </div>
             {loading ? (
               <div className="flex items-center justify-center py-12">

@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useParams } from "react-router-dom";
 import ChatIcon from "../assets/chat.svg";
 import { apiService } from "../services/apiService";
 import { useUserId, useAuth } from "../hooks/useAuth.jsx";
+import { useUnreadBadges } from "../hooks/useUnreadBadges.jsx";
 import Avatar from "./Avatar";
 
 // Helper function to parse and format AI-generated content
@@ -181,6 +182,25 @@ function ChatPage({ onNavigate }) {
   // Get real user ID
   const userId = useUserId();
   const { user, signOut } = useAuth();
+  const { addUnreadChatReply, markChatSeen } = useUnreadBadges();
+
+  // A reply that arrives after the user left this page shows as an unread
+  // badge on "Chat" in the sidebar until that chat is opened again.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const noteReplyIfAway = (chatIdForReply) => {
+    if (!mountedRef.current) addUnreadChatReply(chatIdForReply);
+  };
+
+  // Opening a chat marks its replies as seen.
+  useEffect(() => {
+    if (chatId) markChatSeen(chatId);
+  }, [chatId, markChatSeen]);
 
   // Load chat history when component mounts
   useEffect(() => {
@@ -605,6 +625,7 @@ function ChatPage({ onNavigate }) {
       };
 
       setMessages((prev) => [...prev, aiMessage]);
+      noteReplyIfAway(result.chat_id || currentChat?.chat_id);
     } catch (error) {
       console.error("Failed to get AI response:", error);
 
@@ -725,6 +746,7 @@ function ChatPage({ onNavigate }) {
       };
 
       setMessages((prev) => [...prev, aiMessage]);
+      noteReplyIfAway(result.chat_id || currentChat?.chat_id);
     } catch (error) {
       console.error("Failed to get AI response:", error);
     } finally {
@@ -918,7 +940,35 @@ function ChatPage({ onNavigate }) {
       >
         {/* Sidebar Header */}
         <div className="p-2 space-y-2 flex-shrink-0">
-          <div className="flex justify-end">
+          {/* Identity: avatar + name + handle (same as the shared Sidebar) */}
+          <div
+            className={`flex items-center pb-3 border-b border-red-700 ${
+              sidebarOpen ? "justify-between pl-2 pt-2" : "flex-col-reverse gap-2 pt-1"
+            }`}
+          >
+            {user && (
+              <div className={`flex items-center min-w-0 ${sidebarOpen ? "space-x-3" : ""}`}>
+                <Avatar
+                  src={null}
+                  alt={`${user.name || user.email?.split("@")[0] || "User"}'s avatar`}
+                  size={sidebarOpen ? "w-10 h-10" : "w-8 h-8"}
+                  fallbackText={(user.name || user.email?.split("@")[0] || "U")[0].toUpperCase()}
+                  className="flex-shrink-0"
+                />
+                {sidebarOpen && (
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-white truncate">
+                      {user.name || user.email?.split("@")[0]}
+                    </p>
+                    {user.email && (
+                      <p className="text-xs text-red-200 truncate">
+                        {user.email.split("@")[0]}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
             <button
               onClick={() => setSidebarOpen(!sidebarOpen)}
               className="p-2 text-red-100 hover:bg-red-800 rounded-lg transition-colors"
@@ -1116,27 +1166,30 @@ function ChatPage({ onNavigate }) {
             )}
           </button>
 
-          {/* User Profile */}
+          {/* Sign Out (always last) */}
           {user && (
-            <button className={`flex items-center w-full p-3 hover:bg-red-800 rounded-lg overflow-hidden transition-colors ${
-              sidebarOpen ? "justify-start" : "justify-center"
-            }`}>
-              <Avatar
-                src={null}
-                alt={`${
-                  user.name || user.email?.split("@")[0] || "User"
-                }'s avatar`}
-                size="w-7 h-7"
-                fallbackText={(user.name ||
-                  user.email?.split("@")[0] ||
-                  "U")[0].toUpperCase()}
-              />
+            <button
+              onClick={handleSignOut}
+              className={`flex items-center w-full p-3 hover:bg-red-800 rounded-lg transition-colors ${
+                sidebarOpen ? "justify-start" : "justify-center"
+              }`}
+              title="Sign out"
+            >
+              <svg
+                className="w-5 h-5 text-red-300 flex-shrink-0"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"
+                />
+              </svg>
               {sidebarOpen && (
-                <div className="ml-3 min-w-0">
-                  <p className="text-sm font-medium text-white truncate">
-                    {user.name || user.email?.split("@")[0]}
-                  </p>
-                </div>
+                <span className="text-sm text-red-100 ml-3">Sign out</span>
               )}
             </button>
           )}
@@ -1166,12 +1219,6 @@ function ChatPage({ onNavigate }) {
                 AI Learning Assistant
               </h2>
             </div>
-            <button
-              onClick={handleSignOut}
-              className="px-4 py-2 text-sm text-gray-700 hover:text-red-600 font-medium transition-colors border border-gray-300 hover:border-red-600 rounded-lg"
-            >
-              Sign Out
-            </button>
           </div>
         </div>
 

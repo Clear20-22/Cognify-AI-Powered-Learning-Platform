@@ -19,6 +19,7 @@ import { AuthProvider, useAuth } from "./hooks/useAuth.jsx";
 import "./index.css";
 import LiveQuiz, { LiveQuizNavigation } from "./components/LiveQuiz.jsx";
 import LiveQuizHost from "./components/LiveQuizHost.jsx";
+import { UnreadBadgesProvider } from "./hooks/useUnreadBadges.jsx";
 
 function AppContent() {
   const { user, loading, signInAnonymously } = useAuth();
@@ -252,7 +253,10 @@ function AppContent() {
 function App() {
   return (
     <AuthProvider>
-      <AppContent />
+      {/* Sidebar unread badges (chat replies, classroom announcements) */}
+      <UnreadBadgesProvider>
+        <AppContent />
+      </UnreadBadgesProvider>
     </AuthProvider>
   );
 }

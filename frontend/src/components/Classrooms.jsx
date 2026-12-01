@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { ArrowRightIcon, Bars3Icon, PlusIcon, UserGroupIcon } from "@heroicons/react/24/outline";
 import { useAuth } from "../hooks/useAuth.jsx";
+import { useUnreadBadges } from "../hooks/useUnreadBadges.jsx";
+import UnreadBadge from "./UnreadBadge";
 import { apiService } from "../services/apiService";
 import Sidebar from "./Sidebar";
 
@@ -10,6 +12,7 @@ function Classrooms({ onNavigate }) {
   const isAdmin = hasRole("admin");
   const navigate = useNavigate();
   const { classroomId } = useParams();
+  const { unseenByClassroom, markAnnouncementsSeen, refreshAnnouncements } = useUnreadBadges();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [classrooms, setClassrooms] = useState([]);
   const [assignments, setAssignments] = useState([]);
@@ -58,6 +61,14 @@ function Classrooms({ onNavigate }) {
   useEffect(() => {
     if (!isDemo) load();
   }, [isDemo, load]);
+
+  // Opening a classroom marks its announcements as seen (clears the sidebar badge);
+  // the classroom list refreshes the badge counts.
+  useEffect(() => {
+    if (loading || isDemo) return;
+    if (classroomId) markAnnouncementsSeen(announcements.map((announcement) => announcement.id));
+    else refreshAnnouncements();
+  }, [loading, isDemo, classroomId, announcements, markAnnouncementsSeen, refreshAnnouncements]);
 
   useEffect(() => {
     setClassroomTab("stream");
@@ -473,8 +484,14 @@ function Classrooms({ onNavigate }) {
                 const assignmentCount = assignments.filter((assignment) =>
                   assignment.classroom_id === classroom.id
                 ).length;
+                const unseenCount = unseenByClassroom[classroom.id] || 0;
                 return (
-                  <article key={classroom.id} className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+                  <article key={classroom.id} className="relative bg-white rounded-2xl border border-gray-200 overflow-hidden">
+                    {unseenCount > 0 && (
+                      <span className="absolute top-4 right-4 inline-flex items-center gap-1.5 text-xs font-semibold text-red-700">
+                        New <UnreadBadge count={unseenCount} />
+                      </span>
+                    )}
                     <div className="h-2 bg-gradient-to-r from-red-600 to-red-800" />
                     <div className="p-5">
                       <p className="text-xs font-semibold uppercase tracking-wide text-red-700">

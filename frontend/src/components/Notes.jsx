@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useAuth, useUserId } from "../hooks/useAuth";
+import { useUserId } from "../hooks/useAuth";
 import { apiService } from "../services/apiService";
 import Avatar from "./Avatar";
 import Sidebar from "./Sidebar";
@@ -27,7 +27,6 @@ function Notes({ onNavigate }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const userId = useUserId();
-  const { signOut } = useAuth();
 
   useEffect(() => {
     const loadNotes = async () => {
@@ -50,12 +49,6 @@ function Notes({ onNavigate }) {
     loadNotes();
   }, [userId]);
 
-  const handleSignOut = async () => {
-    await signOut();
-    if (onNavigate) {
-      onNavigate("landing");
-    }
-  };
 
   const startEdit = (note) => {
     setEditingNoteId(note.id);
@@ -182,12 +175,6 @@ function Notes({ onNavigate }) {
             <Bars3Icon className="w-6 h-6" />
           </button>
           <h1 className="text-lg font-bold">My Notes</h1>
-          <button
-            onClick={handleSignOut}
-            className="px-4 py-2 text-sm text-gray-700 hover:text-red-600 font-medium transition-colors border border-gray-300 hover:border-red-600 rounded-lg"
-          >
-            Sign Out
-          </button>
         </div>
 
         {/* Notes Content */}
@@ -203,12 +190,6 @@ function Notes({ onNavigate }) {
                   Important AI responses you've saved for later review
                 </p>
               </div>
-              <button
-                onClick={handleSignOut}
-                className="hidden lg:block px-6 py-2.5 text-sm text-gray-700 hover:text-red-600 font-medium transition-colors border border-gray-300 hover:border-red-600 rounded-xl"
-              >
-                Sign Out
-              </button>
             </div>
           </div>
 

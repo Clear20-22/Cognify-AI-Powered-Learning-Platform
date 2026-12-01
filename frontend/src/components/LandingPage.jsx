@@ -19,16 +19,13 @@ function LandingPage({
   onGetStarted,
 }) {
   const [authMode, setAuthMode] = useState("signin");
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
 
   const openAuth = (mode) => {
     setAuthMode(mode);
     setShowAuthModal(true);
   };
 
-  const handleSignOut = async () => {
-    await signOut();
-  };
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-red-50 via-white to-gray-50">
@@ -83,12 +80,6 @@ function LandingPage({
                   <span className="text-gray-700 font-medium">
                     {user.name || user.email?.split("@")[0]}
                   </span>
-                  <button
-                    onClick={handleSignOut}
-                    className="px-4 py-2 text-sm text-gray-700 hover:text-red-600 font-medium transition-colors border border-gray-300 hover:border-red-600 rounded-xl"
-                  >
-                    Sign Out
-                  </button>
                 </div>
               ) : (
                 <>

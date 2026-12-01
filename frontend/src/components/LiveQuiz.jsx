@@ -66,12 +66,16 @@ export default function LiveQuiz() {
   );
 }
 
-/** FR-RT-07: keep class updates available throughout the authenticated app. */
+// Pages that show the live-quiz bar and class updates.
+const LIVE_NAV_PATHS = ["/classrooms", "/teacher"];
+
+/** FR-RT-07: class updates, shown on the Classrooms and Teacher Dashboard pages. */
 export function LiveQuizNavigation() {
   const { user, isDemo } = useAuth();
   const { pathname } = useLocation();
   const { notifications, clearNotifications } = useLiveNotifications();
   if (!user || isDemo || !["student", "teacher"].includes(user.role)) return null;
+  if (!LIVE_NAV_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
 
   return (
     <div className={`relative z-[45] flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 py-3 text-sm sm:px-8 ${pathname.startsWith("/live") ? "" : "lg:pl-72"}`}>
