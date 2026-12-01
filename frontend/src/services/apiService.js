@@ -573,6 +573,11 @@ class ApiService {
     return this.assignmentRequest('');
   }
 
+  // Teacher dashboard summary (FR-TDSH-01..03), teachers and admins only
+  async getTeacherDashboard() {
+    return this.assignmentRequest('/dashboard');
+  }
+
   async createAssignment(fields, files = []) {
     const form = new FormData();
     Object.entries(fields).forEach(([key, value]) => {

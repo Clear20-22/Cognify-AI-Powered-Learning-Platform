@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { apiService } from "../services/apiService";
 import Sidebar from "./Sidebar";
@@ -24,7 +24,11 @@ function Assignments({ onNavigate }) {
   const [assignments, setAssignments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [view, setView] = useState({ mode: "list", id: null }); // list | create | edit | detail
+  // The teacher dashboard links here with { openId } to open one assignment directly
+  const openId = useLocation().state?.openId;
+  const [view, setView] = useState(
+    openId ? { mode: "detail", id: openId } : { mode: "list", id: null }
+  ); // list | create | edit | detail
   const [tab, setTab] = useState("all");
 
   const loadAssignments = useCallback(async () => {

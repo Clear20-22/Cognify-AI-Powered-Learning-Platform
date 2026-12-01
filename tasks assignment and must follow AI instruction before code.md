@@ -153,6 +153,11 @@ would pollute the shared database.
   assignments a student sees. Do not edit that file yourself (rule 1).
 - `GET /api/assignments` for a teacher returns their assignments with `submission_count`,
   `graded_count` and `awaiting_review` (the data for FR-TDSH-02).
+- **Teacher Dashboard** (`/teacher`, `TeacherDashboard.jsx`) reads `GET /api/assignments/dashboard`
+  (teacher/admin only): totals, per-assignment stats, per-student progress, recent submissions —
+  only the teacher's own assignments (FR-TDSH-03). **ARIK / MIM:** when courses or teacher
+  quizzes are ready, expose a teacher-scoped list endpoint and tell AKRAM; he adds a section
+  for it to the dashboard.
 - For a student, each assignment carries `my_status` (`pending` / `submitted` / `graded`),
   `my_marks` (only once graded) and `my_submitted_at`.
 - Upload rules (FR-ASG-03, NFR-SEC-05): PDF, DOCX, PPTX, ZIP, PNG, JPG, TXT; max 20 MB;
@@ -176,7 +181,7 @@ access-control + account + assignment backbone, which everything else depends on
 - [x] Login lockout after 5 fails / 10 min — `NFR-SEC-07`; reject `$`-operator injection — `NFR-SEC-04` *(helper ready; apply it in your own schemas)*
 - [x] **Assignment module (NEW):** create / submit / deadline / grade / feedback — `FR-ASG-01..08` *(page `/assignments`; see Integration Notes §8)*
 - [x] Notes: course/topic tag + keyword search — `FR-NOTE-02/03`
-- [ ] **Teacher Dashboard (NEW, read-only aggregator):** consumes others' APIs — `FR-TDSH-01/03`
+- [x] **Teacher Dashboard (NEW, read-only aggregator):** consumes others' APIs — `FR-TDSH-01/03` *(page `/teacher`, API `GET /api/assignments/dashboard`; see Integration Notes §8)*
 - [ ] README fixes (model names, component tree) + resolve 20MB vs 50MB decision
 
 **You expose (contract for others):** `require_role()` dependency, `current_user.role`.

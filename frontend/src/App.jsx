@@ -13,6 +13,7 @@ import AuthModal from "./components/AuthModal";
 import ProfileSettings from "./components/ProfileSettings";
 import AdminUsers from "./components/AdminUsers";
 import Assignments from "./components/Assignments";
+import TeacherDashboard from "./components/TeacherDashboard";
 import { AuthProvider, useAuth } from "./hooks/useAuth.jsx";
 import "./index.css";
 import LiveQuiz, { LiveQuizNavigation } from "./components/LiveQuiz.jsx";
@@ -198,6 +199,16 @@ function AppContent() {
           element={
             user ? (
               <Assignments onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
+        <Route
+          path="/teacher"
+          element={
+            user ? (
+              <TeacherDashboard onNavigate={handleNavigate} />
             ) : (
               <Navigate to="/" replace />
             )
