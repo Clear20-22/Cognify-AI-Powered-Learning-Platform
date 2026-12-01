@@ -17,6 +17,16 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const clearSession = () => {
+      setUser(null);
+      localStorage.removeItem("user");
+      localStorage.removeItem("access_token");
+    };
+    window.addEventListener("cognify:session-expired", clearSession);
+    return () => window.removeEventListener("cognify:session-expired", clearSession);
+  }, []);
+
+  useEffect(() => {
     // Refresh role, name, and join date from the server, so sessions saved
     // before these fields existed (or before an admin changed the role) stay current
     const refreshProfile = async (token, storedUser) => {
@@ -25,9 +35,7 @@ export function AuthProvider({ children }) {
           headers: { Authorization: `Bearer ${token}` },
         });
         if (response.status === 401 || response.status === 403) {
-          setUser(null);
-          localStorage.removeItem("user");
-          localStorage.removeItem("access_token");
+          window.dispatchEvent(new Event("cognify:session-expired"));
           return;
         }
         if (!response.ok) return;

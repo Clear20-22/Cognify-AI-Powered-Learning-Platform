@@ -105,6 +105,12 @@ class IDataStore(ABC):
     @abstractmethod
     async def add_classroom_student(self, classroom_id: str, student_id: str) -> Optional[Dict[str, Any]]: ...
 
+    @abstractmethod
+    async def add_classroom_announcement(self, announcement_id: str, data: Dict[str, Any]) -> Dict[str, Any]: ...
+
+    @abstractmethod
+    async def list_classroom_announcements(self, classroom_id: str, limit: int = 500) -> List[Dict[str, Any]]: ...
+
     # Submission methods (one submission per student per assignment)
     @abstractmethod
     async def save_submission(self, submission_id: str, data: Dict[str, Any]) -> Dict[str, Any]: ...
@@ -265,6 +271,12 @@ class MongoDataStore(BaseRepository, IDataStore):
             {"$addToSet": {"student_ids": student_id}}
         )
         return await self.get_classroom(classroom_id)
+
+    async def add_classroom_announcement(self, announcement_id: str, data: Dict) -> Dict:
+        return await self.create("classroom_announcements", announcement_id, data)
+
+    async def list_classroom_announcements(self, classroom_id: str, limit: int = 500) -> List[Dict]:
+        return await self.list("classroom_announcements", {"classroom_id": classroom_id}, limit)
 
     async def save_submission(self, submission_id: str, data: Dict) -> Dict:
         data["_id"] = submission_id

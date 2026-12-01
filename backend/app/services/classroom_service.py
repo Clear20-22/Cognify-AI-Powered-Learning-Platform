@@ -1,5 +1,6 @@
 """Classroom creation and student enrollment."""
 
+import asyncio
 import secrets
 from typing import Any, Dict, List
 
@@ -63,3 +64,65 @@ class ClassroomService:
         if not already_joined:
             classroom = await self.data_store.add_classroom_student(classroom["id"], student_id)
         return {"classroom": _response(classroom), "already_joined": already_joined}
+
+    async def _get_accessible_classroom(
+        self, user: Dict[str, Any], classroom_id: str
+    ) -> Dict[str, Any]:
+        classroom = await self.data_store.get_classroom(classroom_id)
+        if not classroom:
+            raise LookupError("Classroom not found")
+        is_admin = user.get("role") == UserRole.ADMIN.value
+        is_teacher = classroom.get("teacher_id") == _user_id(user)
+        is_member = _user_id(user) in classroom.get("student_ids", [])
+        if not (is_admin or is_teacher or is_member):
+            raise PermissionError("You do not have access to this classroom")
+        return classroom
+
+    async def list_announcements(
+        self, user: Dict[str, Any], classroom_id: str
+    ) -> List[Dict[str, Any]]:
+        await self._get_accessible_classroom(user, classroom_id)
+        return await self.data_store.list_classroom_announcements(classroom_id)
+
+    async def create_announcement(
+        self, user: Dict[str, Any], classroom_id: str, fields: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        classroom = await self._get_accessible_classroom(user, classroom_id)
+        is_admin = user.get("role") == UserRole.ADMIN.value
+        if not is_admin and classroom.get("teacher_id") != _user_id(user):
+            raise PermissionError("Only this classroom's teacher can post announcements")
+        announcement_id = f"ann_{generate_uuid()}"
+        return await self.data_store.add_classroom_announcement(announcement_id, {
+            **fields,
+            "classroom_id": classroom_id,
+            "teacher_id": _user_id(user),
+            "teacher_name": user.get("full_name", ""),
+        })
+
+    async def list_people(
+        self, user: Dict[str, Any], classroom_id: str
+    ) -> Dict[str, List[Dict[str, str]]]:
+        classroom = await self._get_accessible_classroom(user, classroom_id)
+        teacher_id = classroom.get("teacher_id", "")
+        teacher = await self.data_store.get_user(teacher_id) if teacher_id else None
+        student_ids = [
+            student_id for student_id in classroom.get("student_ids", [])
+            if student_id != teacher_id
+        ]
+        students = await asyncio.gather(
+            *(self.data_store.get_user(student_id) for student_id in student_ids)
+        )
+
+        teachers = []
+        if teacher_id:
+            teachers.append({
+                "id": teacher_id,
+                "full_name": (teacher or {}).get("full_name") or classroom.get("teacher_name") or "Teacher",
+            })
+
+        classmates = [
+            {"id": student_id, "full_name": student.get("full_name") or "Student"}
+            for student_id, student in zip(student_ids, students)
+            if student
+        ]
+        return {"teachers": teachers, "students": classmates}

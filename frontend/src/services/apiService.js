@@ -524,6 +524,7 @@ class ApiService {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
+      if (response.status === 401) this.invalidateSession();
       const detail = typeof data.detail === 'string' ? data.detail : `HTTP error! status: ${response.status}`;
       throw new Error(detail);
     }
@@ -548,6 +549,10 @@ class ApiService {
     });
   }
 
+  invalidateSession() {
+    window.dispatchEvent(new Event('cognify:session-expired'));
+  }
+
   async classroomRequest(path, { method = 'GET', body } = {}) {
     const response = await fetch(`${this.baseURL}/api/classrooms${path}`, {
       method,
@@ -557,6 +562,7 @@ class ApiService {
     const data = await response.json().catch(() => null);
     if (!response.ok) {
       if (response.status === 401) {
+        this.invalidateSession();
         throw new Error('Your session expired. Please sign in again.');
       }
       const detail = data && (typeof data.detail === 'string' ? data.detail : data.detail?.[0]?.msg);
@@ -577,6 +583,21 @@ class ApiService {
     return this.classroomRequest('/join', { method: 'POST', body: { join_code: joinCode } });
   }
 
+  async listClassroomAnnouncements(classroomId) {
+    return this.classroomRequest(`/${encodeURIComponent(classroomId)}/announcements`);
+  }
+
+  async listClassroomPeople(classroomId) {
+    return this.classroomRequest(`/${encodeURIComponent(classroomId)}/people`);
+  }
+
+  async createClassroomAnnouncement(classroomId, fields) {
+    return this.classroomRequest(`/${encodeURIComponent(classroomId)}/announcements`, {
+      method: 'POST',
+      body: fields
+    });
+  }
+
   // Assignment API methods (FR-ASG-01..08)
   // `body` is either a plain object (sent as JSON) or FormData (multipart, for files).
   async assignmentRequest(path, { method = 'GET', body } = {}) {
@@ -592,6 +613,7 @@ class ApiService {
     if (response.status === 204) return null;
     const data = await response.json().catch(() => null);
     if (!response.ok) {
+      if (response.status === 401) this.invalidateSession();
       const detail = data && (typeof data.detail === 'string' ? data.detail : data.detail?.[0]?.msg);
       throw new Error(detail || `HTTP error! status: ${response.status}`);
     }
@@ -653,6 +675,7 @@ class ApiService {
     const response = await fetch(`${this.baseURL}/api/assignments${path}`, { headers });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
+      if (response.status === 401) this.invalidateSession();
       throw new Error(typeof data.detail === 'string' ? data.detail : 'Download failed');
     }
     const url = URL.createObjectURL(await response.blob());

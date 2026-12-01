@@ -54,3 +54,13 @@ class ClassroomListResponse(BaseModel):
 class ClassroomJoinResponse(BaseModel):
     classroom: ClassroomResponse
     already_joined: bool
+
+
+class ClassroomPerson(BaseModel):
+    id: str
+    full_name: str
+
+
+class ClassroomPeopleResponse(BaseModel):
+    teachers: list[ClassroomPerson]
+    students: list[ClassroomPerson]

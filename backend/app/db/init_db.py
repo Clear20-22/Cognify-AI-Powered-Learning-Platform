@@ -18,6 +18,7 @@ class InMemoryDataStore(IDataStore):
         self.notes: Dict[str, Dict[str, Any]] = {}
         self.assignments: Dict[str, Dict[str, Any]] = {}
         self.classrooms: Dict[str, Dict[str, Any]] = {}
+        self.classroom_announcements: Dict[str, Dict[str, Any]] = {}
         self.submissions: Dict[str, Dict[str, Any]] = {}
         self.files: Dict[str, Dict[str, Any]] = {}
 
@@ -185,6 +186,21 @@ class InMemoryDataStore(IDataStore):
         if classroom is not None and student_id not in classroom["student_ids"]:
             classroom["student_ids"].append(student_id)
         return classroom
+
+    async def add_classroom_announcement(self, announcement_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        data["id"] = announcement_id
+        data["created_at"] = datetime.now().isoformat()
+        self.classroom_announcements[announcement_id] = data
+        return data
+
+    async def list_classroom_announcements(self, classroom_id: str, limit: int = 500) -> List[Dict[str, Any]]:
+        matching = [
+            announcement for announcement in self.classroom_announcements.values()
+            if announcement.get("classroom_id") == classroom_id
+        ]
+        return sorted(
+            matching, key=lambda announcement: announcement.get("created_at", ""), reverse=True
+        )[:limit]
 
     # Submission methods
     async def save_submission(self, submission_id: str, data: Dict[str, Any]) -> Dict[str, Any]:

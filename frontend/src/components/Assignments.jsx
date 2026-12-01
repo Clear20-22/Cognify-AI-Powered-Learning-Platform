@@ -29,6 +29,7 @@ function Assignments({ onNavigate }) {
   // The teacher dashboard links here with { openId } to open one assignment directly
   const location = useLocation();
   const openId = location.state?.openId;
+  const openCreate = location.state?.openCreate;
   const classroomId = new URLSearchParams(location.search).get("classroom_id");
   const selectedClassroom = classrooms.find((classroom) => classroom.id === classroomId);
   const isTeacher = isAdmin || (classroomId
@@ -38,7 +39,11 @@ function Assignments({ onNavigate }) {
     ? classrooms
     : classrooms.filter((classroom) => classroom.teacher_id === user?.id);
   const [view, setView] = useState(
-    openId ? { mode: "detail", id: openId } : { mode: "list", id: null }
+    openId
+      ? { mode: "detail", id: openId }
+      : openCreate
+        ? { mode: "create", id: null }
+        : { mode: "list", id: null }
   ); // list | create | edit | detail
   const [tab, setTab] = useState("all");
 

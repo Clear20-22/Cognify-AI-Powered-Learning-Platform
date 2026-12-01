@@ -134,3 +134,82 @@ def test_class_owner_can_manage_assignments_and_members_can_submit(test_client):
     )
     assert graded.status_code == 200, graded.text
     assert graded.json()["marks"] == 8
+
+
+def test_class_teacher_can_post_announcements_for_members(test_client):
+    _, owner = make_user(test_client, "announcement-owner@test.com")
+    _, member = make_user(test_client, "announcement-member@test.com")
+    _, outsider = make_user(test_client, "announcement-outsider@test.com")
+
+    classroom = test_client.post("/api/classrooms", json={
+        "name": "History",
+    }, headers=owner).json()
+    test_client.post("/api/classrooms/join", json={
+        "join_code": classroom["join_code"],
+    }, headers=member)
+
+    posted = test_client.post(
+        f"/api/classrooms/{classroom['id']}/announcements",
+        json={"title": "  Schedule update ", "content": "  Class starts at 10.  "},
+        headers=owner,
+    )
+    assert posted.status_code == 201, posted.text
+    assert posted.json()["title"] == "Schedule update"
+    assert posted.json()["content"] == "Class starts at 10."
+
+    newer = test_client.post(
+        f"/api/classrooms/{classroom['id']}/announcements",
+        json={"title": "Room change", "content": "Meet in room 4."},
+        headers=owner,
+    )
+    assert newer.status_code == 201, newer.text
+
+    for user in (owner, member):
+        response = test_client.get(
+            f"/api/classrooms/{classroom['id']}/announcements", headers=user,
+        )
+        assert response.status_code == 200
+        assert [item["id"] for item in response.json()["announcements"]] == [
+            newer.json()["id"], posted.json()["id"],
+        ]
+
+    assert test_client.get(
+        f"/api/classrooms/{classroom['id']}/announcements", headers=outsider,
+    ).status_code == 403
+    assert test_client.post(
+        f"/api/classrooms/{classroom['id']}/announcements",
+        json={"title": "No", "content": "No"}, headers=member,
+    ).status_code == 403
+    assert test_client.get(
+        "/api/classrooms/cls_missing/announcements", headers=owner,
+    ).status_code == 404
+
+
+def test_classroom_people_is_visible_only_to_class_members(test_client):
+    owner_id, owner = make_user(test_client, "people-owner@test.com")
+    student_id, student = make_user(test_client, "people-student@test.com")
+    _, outsider = make_user(test_client, "people-outsider@test.com")
+    classroom = test_client.post(
+        "/api/classrooms", json={"name": "Art"}, headers=owner,
+    ).json()
+    test_client.post(
+        "/api/classrooms/join",
+        json={"join_code": classroom["join_code"]},
+        headers=student,
+    )
+
+    for member in (owner, student):
+        response = test_client.get(
+            f"/api/classrooms/{classroom['id']}/people", headers=member,
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["teachers"] == [{
+            "id": owner_id, "full_name": "people-owner",
+        }]
+        assert response.json()["students"] == [{
+            "id": student_id, "full_name": "people-student",
+        }]
+
+    assert test_client.get(
+        f"/api/classrooms/{classroom['id']}/people", headers=outsider,
+    ).status_code == 403

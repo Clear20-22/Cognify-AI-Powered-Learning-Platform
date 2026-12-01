@@ -54,6 +54,14 @@ function AppContent() {
     }
   }, [user, location.pathname, navigate]);
 
+  React.useEffect(() => {
+    const handleExpiredSession = () => {
+      setShowAuthModal(true);
+    };
+    window.addEventListener("cognify:session-expired", handleExpiredSession);
+    return () => window.removeEventListener("cognify:session-expired", handleExpiredSession);
+  }, []);
+
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-100 flex items-center justify-center">
@@ -207,6 +215,16 @@ function AppContent() {
         />
         <Route
           path="/classrooms"
+          element={
+            user ? (
+              <Classrooms onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
+        <Route
+          path="/classrooms/:classroomId"
           element={
             user ? (
               <Classrooms onNavigate={handleNavigate} />
