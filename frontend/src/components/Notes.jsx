@@ -151,19 +151,34 @@ function Notes({ onNavigate }) {
             <Bars3Icon className="w-6 h-6" />
           </button>
           <h1 className="text-lg font-bold">My Notes</h1>
-          <div className="w-10"></div>
+          <button
+            onClick={signOut}
+            className="px-4 py-2 text-sm text-gray-700 hover:text-red-600 font-medium transition-colors border border-gray-300 hover:border-red-600 rounded-lg"
+          >
+            Sign Out
+          </button>
         </div>
 
         {/* Notes Content */}
         <div className="px-6 py-8">
           {/* Page Header */}
           <div className="mb-8">
-            <h2 className="text-3xl font-bold text-gray-900 mb-2">
-              My Saved Notes
-            </h2>
-            <p className="text-gray-600">
-              Important AI responses you've saved for later review
-            </p>
+            <div className="flex items-start justify-between">
+              <div>
+                <h2 className="text-3xl font-bold text-gray-900 mb-2">
+                  My Saved Notes
+                </h2>
+                <p className="text-gray-600">
+                  Important AI responses you've saved for later review
+                </p>
+              </div>
+              <button
+                onClick={signOut}
+                className="hidden lg:block px-6 py-2.5 text-sm text-gray-700 hover:text-red-600 font-medium transition-colors border border-gray-300 hover:border-red-600 rounded-xl"
+              >
+                Sign Out
+              </button>
+            </div>
           </div>
 
           {/* Search Bar */}

@@ -1175,13 +1175,21 @@ function ChatPage({ onNavigate }) {
       >
         {/* Chat Header */}
         <div className="px-6 py-4 bg-white border-b border-gray-200">
-          <div className="flex items-center justify-center gap-3">
-            <div className="w-8 h-8 bg-gradient-to-r from-red-600 to-red-700 rounded-full flex items-center justify-center shadow-md">
-              <span className="text-white text-xs font-bold">AI</span>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3 flex-1 justify-center">
+              <div className="w-8 h-8 bg-gradient-to-r from-red-600 to-red-700 rounded-full flex items-center justify-center shadow-md">
+                <span className="text-white text-xs font-bold">AI</span>
+              </div>
+              <h2 className="text-lg font-semibold text-gray-900">
+                AI Learning Assistant
+              </h2>
             </div>
-            <h2 className="text-lg font-semibold text-gray-900">
-              AI Learning Assistant
-            </h2>
+            <button
+              onClick={handleSignOut}
+              className="px-4 py-2 text-sm text-gray-700 hover:text-red-600 font-medium transition-colors border border-gray-300 hover:border-red-600 rounded-lg"
+            >
+              Sign Out
+            </button>
           </div>
         </div>
 

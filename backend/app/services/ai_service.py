@@ -20,9 +20,9 @@ class AIService:
         self.groq_key = os.getenv("GROQ_API_KEY")
         self.gemini_key = os.getenv("GEMINI_API_KEY")
         self.groq_client = None
-        self.gemini_model = None
+        self.gemini_client = None
         self.groq_model_name = "llama-3.3-70b-versatile"
-        self.gemini_model_name = "gemini-2.0-flash-exp"
+        self.gemini_model_name = "gemini-1.5-flash"
         self.active_provider = None
         self._initialize()
     
@@ -41,9 +41,8 @@ class AIService:
         # Try Gemini as fallback
         if self.gemini_key:
             try:
-                import google.generativeai as genai
-                genai.configure(api_key=self.gemini_key)
-                self.gemini_model = genai.GenerativeModel(self.gemini_model_name)
+                from google import genai
+                self.gemini_client = genai.Client(api_key=self.gemini_key)
                 if not self.active_provider:
                     self.active_provider = "gemini"
                 logger.info(f"✅ Gemini AI initialized successfully (Model: {self.gemini_model_name})")
@@ -75,16 +74,9 @@ class AIService:
                 )
                 return response.choices[0].message.content
             except Exception as e:
-                logger.error(f"Groq AI error, trying Gemini fallback: {e}")
-        
-        # Fallback to Gemini
-        if self.gemini_model:
-            try:
-                response = self.gemini_model.generate_content(full_prompt)
-                return response.text
-            except Exception as e:
-                logger.error(f"Gemini AI error: {e}")
-                return f"I apologize, but I encountered an error: {str(e)}"
+                logger.error(f"Groq AI error: {e}")
+                # Instead of falling back to Gemini, return a helpful error
+                return f"I apologize, I'm having trouble connecting to the AI service right now. Error: {str(e)[:100]}"
         
         return self._demo_response(prompt)
     

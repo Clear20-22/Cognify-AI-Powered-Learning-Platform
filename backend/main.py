@@ -78,7 +78,7 @@ async def lifespan(app: FastAPI):
         providers = []
         if app.state.ai_service.groq_client:
             providers.append("Groq")
-        if app.state.ai_service.gemini_model:
+        if app.state.ai_service.gemini_client:
             providers.append("Gemini")
         logger.info(f"✅ AI Service: Enabled ({', '.join(providers)})")
         logger.info(f"✅ Primary Provider: {app.state.ai_service.active_provider.capitalize()}")

@@ -347,6 +347,12 @@ function Performance({ onNavigate }) {
                   </p>
                 </div>
               </div>
+              <button
+                onClick={signOut}
+                className="px-6 py-2.5 text-sm text-gray-700 hover:text-red-600 font-medium transition-colors border border-gray-300 hover:border-red-600 rounded-xl"
+              >
+                Sign Out
+              </button>
             </div>
           </div>
         </nav>
