@@ -10,7 +10,7 @@
 ![Groq](https://img.shields.io/badge/Groq_AI-F05032?style=for-the-badge&logo=git&logoColor=white)
 ![Gemini](https://img.shields.io/badge/Google_Gemini-4285F4?style=for-the-badge&logo=google&logoColor=white)
 
-**Cognify** is a modern, full-stack AI-driven educational platform built with **FastAPI**, **React 19**, and **Enterprise Design Patterns**. It provides students with intelligent AI tutoring, adaptive multi-language exam generation, PDF/PPTX study document extraction, and real-time performance analytics.
+**Cognify** is a modern, full-stack AI-driven educational platform built with **FastAPI**, **React 19**, and **Enterprise Design Patterns**. It provides students with intelligent AI tutoring, adaptive multi-language exam generation, PDF/PPTX study document extraction and performance analytics, and gives teachers classrooms, assignments, live quizzes and a dashboard.
 
 </div>
 
@@ -27,6 +27,12 @@ Cognify transforms standard studying into an interactive, personalized learning 
 - **Performance Analytics**: Track quiz accuracy and learning progress with visual charts.
 - **Study Patterns & Streak Tracking**: Visualize daily activity, current and longest study streaks, most active day, and average activity per day to build consistent habits.
 - **Exam Progress Tracking**: Record and revisit exam progress and past attempts per user.
+- **Saved Notes with Topics & Search**: Save AI answers as notes, tag them with a topic, filter by topic and search by title, content, topic or tag.
+- **Roles & Accounts**: Student, Teacher and Admin roles with role-based access. Users can edit their profile and change their password; admins can list, deactivate and reactivate accounts.
+- **Classrooms**: Anyone can create a classroom (and teaches it) and share its join code. Students join with the code and see the class people, announcements and assignments.
+- **Assignments**: Teachers create assignments with a deadline, max marks and supporting files. Students submit text or a file before the deadline (late submissions only if allowed). Teachers grade with marks and feedback; students see their result.
+- **Teacher Dashboard**: One page with the teacher's own assignments, submissions awaiting review, late work, average scores, per-student progress and recent submissions.
+- **Live Quizzes**: Teachers host a real-time quiz room over WebSockets. Students join with a room code, answer timed questions and watch the live leaderboard.
 - **Zero-Downtime Resilience**: Features automatic failover chains and offline in-memory demo modes, allowing the platform to run seamlessly even without external API keys or a local database server.
 
 ---
@@ -40,10 +46,13 @@ Cognify-AI-Powered-Learning-Platform/
 │   │   ├── 📁 api/                    # API Routing Layer
 │   │   │   ├── deps.py                # Dependency Injection container
 │   │   │   └── 📁 v1/                 # Version 1 Endpoint Handlers
+│   │   │       ├── assignments.py     # Assignments, submissions, grading & teacher dashboard
 │   │   │       ├── auth.py            # User registration & JWT authentication
 │   │   │       ├── chat.py            # AI tutoring conversation routes
+│   │   │       ├── classrooms.py      # Classrooms, join codes, people & announcements
 │   │   │       ├── documents.py       # File upload & document processing
 │   │   │       ├── exams.py           # Exam generation & grading routes
+│   │   │       ├── live.py            # Live quiz HTTP routes & WebSockets
 │   │   │       ├── notes.py           # Study notes management
 │   │   │       ├── router.py          # Central v1 route aggregator
 │   │   │       └── users.py           # User profile management
@@ -57,6 +66,7 @@ Cognify-AI-Powered-Learning-Platform/
 │   │   │   └── init_db.py             # InMemoryDataStore fallback implementation
 │   │   ├── 📁 models/                 # Domain Data Models (Pydantic / BSON)
 │   │   ├── 📁 pdfReader/              # Low-level PDF/PPTX extraction utilities
+│   │   ├── 📁 realtime/               # Live quiz rooms, connections & notifications (own tests)
 │   │   ├── 📁 schemas/                # Request & Response Validation Schemas
 │   │   └── 📁 services/               # Core Business Logic Layer
 │   │       ├── 📁 ai_providers/       # AI Strategy Implementations
@@ -67,7 +77,9 @@ Cognify-AI-Powered-Learning-Platform/
 │   │       │   ├── provider_factory.py# AIProviderFactory & AIProviderChain (Failover)
 │   │       │   └── resilience.py      # Exponential backoff retry decorator
 │   │       ├── ai_service.py          # AI Subsystem Facade
+│   │       ├── assignment_service.py  # Assignment, submission, grading & dashboard logic
 │   │       ├── chat_service.py        # Chat session management service
+│   │       ├── classroom_service.py   # Classroom membership & announcements
 │   │       ├── document_extractors.py # Document Extraction Template Method & Strategies
 │   │       ├── document_service.py    # Document record management
 │   │       ├── exam_service.py        # Exam Service with ExamBuilder pattern
@@ -81,24 +93,34 @@ Cognify-AI-Powered-Learning-Platform/
 │   ├── 📁 public/                     # Static web assets
 │   └── 📁 src/
 │       ├── 📁 components/             # React UI View Components
+│       │   ├── 📁 assignments/        # Assignment form, detail view & shared helpers
+│       │   ├── AdminUsers.jsx         # Admin user management (/admin)
+│       │   ├── Assignments.jsx        # Assignment list for teachers & students (/assignments)
 │       │   ├── AuthModal.jsx          # Login & Signup Modal UI
 │       │   ├── Avatar.jsx             # User avatar with initials
 │       │   ├── ChatPage.jsx           # AI Tutoring Conversational View
+│       │   ├── Classrooms.jsx         # Classrooms, join codes & class stream (/classrooms)
 │       │   ├── Dashboard.jsx          # Learning Overview & Quick Actions
 │       │   ├── Documents.jsx          # File Upload & Summary View
 │       │   ├── History.jsx            # Past chats & exams in one view
 │       │   ├── LandingPage.jsx        # Landing & Intro Page
 │       │   ├── Layout.jsx             # Shared page layout wrapper
+│       │   ├── Leaderboard.jsx        # Live quiz leaderboard
+│       │   ├── LiveQuiz.jsx           # Join & play a live quiz (/live)
+│       │   ├── LiveQuizHost.jsx       # Host a live quiz room (/live/host)
 │       │   ├── Notes.jsx              # Study Notes Workspace
 │       │   ├── Performance.jsx        # Analytics & Accuracy Charts
 │       │   ├── PracticeTest.jsx       # Adaptive Exam Interface
-│       │   ├── Sidebar.jsx            # App navigation sidebar
-│       │   └── StudyPatterns.jsx      # Study streaks & daily activity
+│       │   ├── ProfileSettings.jsx    # Profile & password settings (/profile)
+│       │   ├── Sidebar.jsx            # App navigation sidebar (links shown by role)
+│       │   ├── StudyPatterns.jsx      # Study streaks & daily activity
+│       │   └── TeacherDashboard.jsx   # Teacher dashboard (/teacher)
 │       ├── 📁 hooks/                  # Encapsulated Custom React Hooks
 │       │   ├── useAuth.jsx            # Auth Context Provider Hook
 │       │   ├── useChatSession.js      # Chat state & messaging side-effects hook
 │       │   ├── useDocumentManager.js  # Document upload & delete management hook
-│       │   └── useExamSession.js      # Exam creation & test submission hook
+│       │   ├── useExamSession.js      # Exam creation & test submission hook
+│       │   └── useLiveQuiz.js         # Live quiz WebSocket client hook
 │       ├── 📁 services/
 │       │   └── apiService.js          # API Facade & DTO Adapters
 │       ├── App.jsx                    # Client-side Router & Route Guards
@@ -162,7 +184,11 @@ GEMINI_API_KEY=your_gemini_api_key_here
 MONGODB_URI=mongodb://localhost:27017
 DATABASE_NAME=cognify_db
 SECRET_KEY=change-me-to-a-long-random-string
+ADMIN_EMAILS=you@example.com
 ```
+
+> 👤 **Roles:** sign-up offers *Student* or *Teacher*. Admins cannot self-register: an email
+> listed in `ADMIN_EMAILS` becomes Admin when it signs up (or on its next sign-in).
 
 > ⚠️ The database key is **`MONGODB_URI`** (not `MONGODB_URL`). With a wrong name the app
 > silently falls back to the in-memory store and loses all data on restart.
@@ -235,9 +261,15 @@ Cognify incorporates enterprise-grade security features out of the box:
 
 - **Password Hashing**: Bcrypt password hashing (`passlib[bcrypt]`).
 - **JWT Authorization**: OAuth2 Password bearer token handling (`python-jose`).
+- **Role-Based Access Control**: `require_role(...)` dependency; forbidden actions return `403`. Teachers can only manage their own assignments and classrooms.
+- **Login Lockout**: 5 failed sign-ins lock the account for 10 minutes (`LOGIN_LOCKOUT_MINUTES`).
+- **Password Policy**: at least 6 characters, checked on sign-up and password change.
+- **NoSQL Injection Guard**: free-form user data (profile preferences) rejects keys starting with `$` or containing `.` (`reject_mongo_operators`).
 - **Path Traversal Defense**: Strict filename sanitization (`Path(file.filename).name`) on file uploads.
 - **OWASP Security Response Headers**: Automatically sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `X-XSS-Protection: 1; mode=block`, and `Strict-Transport-Security`.
-- **Payload & Extension Limits**: Restricted upload file types (`.pdf`, `.pptx`) with max 50 MB limits.
+- **Upload Limits**:
+  - Study documents: `.pdf`, `.pptx`, max **50 MB** (`document_service.py`).
+  - Assignment files: PDF, DOCX, PPTX, ZIP, PNG, JPG, TXT, max **20 MB** each, and the file content must match its extension (`assignment_service.py`).
 
 ---
 
@@ -247,8 +279,10 @@ Run the automated Pytest test suite (test tools are not in `requirements.txt`):
 ```bash
 pip install pytest pytest-asyncio httpx
 cd backend
-python -m pytest tests
+python -m pytest tests app/realtime/tests
 ```
+> Tests always use the in-memory store (`tests/conftest.py` clears `MONGODB_URI`), so they
+> never touch your real database. GitHub Actions runs `backend/tests` and a frontend build on every PR.
 
 To verify backend import integrity:
 ```bash

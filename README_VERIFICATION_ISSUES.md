@@ -8,7 +8,9 @@
 
 ---
 
-## ❌ Issue 1 — Language support overclaim (HIGH priority)
+## ✅ Issue 1 — Language support overclaim (HIGH priority) — RESOLVED
+> README now says exams are available in **English** and **Bangla** (more coming soon),
+> matching `PracticeTest.jsx`.
 
 **README claim** ([README.md line 23](README.md#L23)):
 > "...in multiple languages (**English, Bengali, Hindi, Spanish, German**)."
