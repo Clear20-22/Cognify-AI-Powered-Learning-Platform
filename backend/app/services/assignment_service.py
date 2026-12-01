@@ -385,3 +385,99 @@ class AssignmentService:
         if not stored:
             raise LookupError("File not found")
         return stored
+
+    # ------------------------------------------------------------------
+    # Teacher dashboard (FR-TDSH-01..03)
+    # ------------------------------------------------------------------
+
+    async def teacher_dashboard(self, user: Dict[str, Any], recent_limit: int = 10) -> Dict[str, Any]:
+        """
+        Summary of the teacher's own assignments, submissions and students (FR-TDSH-01).
+
+        Teachers see only assignments they created (FR-TDSH-03); admins see every assignment.
+        Each assignment carries how many submissions await review (FR-TDSH-02).
+        """
+        filters = {} if user.get("role") == UserRole.ADMIN.value else {"teacher_id": _user_id(user)}
+        assignments = await self.data_store.list_assignments(filters)
+
+        assignment_rows = []
+        all_submissions = []
+        for assignment in assignments:
+            submissions = await self.data_store.list_submissions({"assignment_id": assignment["id"]})
+            graded = [s for s in submissions if s["status"] == SubmissionStatus.GRADED.value]
+            max_marks = assignment["max_marks"]
+            average = sum(s.get("marks") or 0 for s in graded) / len(graded) if graded else None
+            assignment_rows.append({
+                "id": assignment["id"],
+                "title": assignment["title"],
+                "course_id": assignment.get("course_id"),
+                "deadline": assignment["deadline"],
+                "is_past_deadline": _now() > _parse_utc(assignment["deadline"]),
+                "max_marks": max_marks,
+                "submission_count": len(submissions),
+                "graded_count": len(graded),
+                "awaiting_review": len(submissions) - len(graded),
+                "late_count": sum(1 for s in submissions if s.get("is_late")),
+                "average_marks": round(average, 2) if average is not None else None,
+                "average_percent": round(average / max_marks * 100, 1) if average is not None else None,
+            })
+            for submission in submissions:
+                all_submissions.append((assignment, submission))
+
+        # Per-student summary across the teacher's assignments
+        students: Dict[str, Dict[str, Any]] = {}
+        for assignment, submission in all_submissions:
+            row = students.setdefault(submission["student_id"], {
+                "student_id": submission["student_id"],
+                "student_name": submission.get("student_name", ""),
+                "student_email": submission.get("student_email", ""),
+                "submitted": 0, "graded": 0, "late": 0, "_percents": [],
+            })
+            row["submitted"] += 1
+            row["late"] += 1 if submission.get("is_late") else 0
+            if submission["status"] == SubmissionStatus.GRADED.value:
+                row["graded"] += 1
+                row["_percents"].append((submission.get("marks") or 0) / assignment["max_marks"] * 100)
+        student_rows = []
+        for row in students.values():
+            percents = row.pop("_percents")
+            row["average_percent"] = round(sum(percents) / len(percents), 1) if percents else None
+            student_rows.append(row)
+        student_rows.sort(key=lambda r: (r["student_name"] or r["student_email"]).lower())
+
+        recent = sorted(all_submissions, key=lambda pair: _parse_utc(pair[1]["submitted_at"]), reverse=True)
+        recent_rows = [{
+            "submission_id": s["id"],
+            "assignment_id": a["id"],
+            "assignment_title": a["title"],
+            "student_name": s.get("student_name", ""),
+            "student_email": s.get("student_email", ""),
+            "submitted_at": s["submitted_at"],
+            "is_late": s.get("is_late", False),
+            "status": s["status"],
+            "marks": s.get("marks") if s["status"] == SubmissionStatus.GRADED.value else None,
+            "max_marks": a["max_marks"],
+        } for a, s in recent[:recent_limit]]
+
+        graded_rows = [r for r in assignment_rows if r["average_percent"] is not None]
+        all_graded = sum(r["graded_count"] for r in graded_rows)
+        overall_average = (
+            sum(r["average_percent"] * r["graded_count"] for r in graded_rows) / all_graded
+            if all_graded else None
+        )
+        assignment_rows.sort(key=lambda r: _parse_utc(r["deadline"]))
+        return {
+            "totals": {
+                "assignments": len(assignment_rows),
+                "open_assignments": sum(1 for r in assignment_rows if not r["is_past_deadline"]),
+                "submissions": len(all_submissions),
+                "awaiting_review": sum(r["awaiting_review"] for r in assignment_rows),
+                "graded": sum(r["graded_count"] for r in assignment_rows),
+                "late_submissions": sum(r["late_count"] for r in assignment_rows),
+                "students": len(student_rows),
+                "average_percent": round(overall_average, 1) if overall_average is not None else None,
+            },
+            "assignments": assignment_rows,
+            "students": student_rows,
+            "recent_submissions": recent_rows,
+        }

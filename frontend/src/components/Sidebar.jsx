@@ -11,6 +11,7 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { UserCircleIcon, ShieldCheckIcon, ClipboardDocumentListIcon } from "@heroicons/react/24/outline";
+import { PresentationChartBarIcon } from "@heroicons/react/24/outline";
 import { useAuth } from "../hooks/useAuth.jsx";
 
 function Sidebar({
@@ -38,6 +39,10 @@ function Sidebar({
   }
   if (hasRole("admin")) {
     navItems.push({ id: "admin", icon: ShieldCheckIcon, label: "Admin" });
+  }
+  // Teacher dashboard (FR-TDSH-01)
+  if (!isDemo && hasRole("teacher", "admin")) {
+    navItems.push({ id: "teacher", icon: PresentationChartBarIcon, label: "Teacher Dashboard" });
   }
 
   // Theme configurations

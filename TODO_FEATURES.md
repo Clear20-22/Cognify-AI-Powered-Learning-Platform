@@ -42,8 +42,8 @@
 - [ ] Topic-wise performance per attempt `FR-QZ-09`
 
 ### 5. Teacher Dashboard
-- [ ] Teacher dashboard: course/assignment/quiz/student mgmt + analytics `FR-TDSH-01`
-- [ ] Show only logged-in teacher's own data `FR-TDSH-03`
+- [x] Teacher dashboard: course/assignment/quiz/student mgmt + analytics `FR-TDSH-01` *(page `/teacher`: assignments, students, analytics, live quiz link; courses & teacher quizzes join when those modules ship)*
+- [x] Show only logged-in teacher's own data `FR-TDSH-03`
 
 ### 6. Deeper Performance Analytics
 - [ ] Topic-wise accuracy (% correct per topic) `FR-ANL-03`
