@@ -78,7 +78,7 @@ async def lifespan(app: FastAPI):
         providers = []
         if app.state.ai_service.groq_client:
             providers.append("Groq")
-        if app.state.ai_service.gemini_client:
+        if app.state.ai_service.gemini_model:
             providers.append("Gemini")
         logger.info(f"✅ AI Service: Enabled ({', '.join(providers)})")
         logger.info(f"✅ Primary Provider: {app.state.ai_service.active_provider.capitalize()}")
@@ -125,6 +125,27 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers_and_process_time(request, call_next):
+    import time, uuid
+    request_id = str(uuid.uuid4())
+    start_time = time.time()
+    response = await call_next(request)
+    process_time = time.time() - start_time
+    
+    # Timing and tracing headers
+    response.headers["X-Process-Time"] = f"{process_time:.4f}s"
+    response.headers["X-Request-ID"] = request_id
+    
+    # OWASP Recommended Security Response Headers
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-XSS-Protection"] = "1; mode=block"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return response
 
 # ============================================================================
 # Include API Routers
@@ -225,6 +246,11 @@ async def internal_error_handler(request, exc):
 # ============================================================================
 # Main Entry Point
 # ============================================================================
+
+# Masum: live quiz sockets (FR-RT-01..07), outside the /api prefix.
+from app.api.v1.live import ws_router as live_ws_router
+app.include_router(live_ws_router)
+
 
 if __name__ == "__main__":
     import uvicorn

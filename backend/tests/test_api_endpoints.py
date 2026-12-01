@@ -22,3 +22,18 @@ def test_health_check_endpoint(test_client):
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["X-Frame-Options"] == "DENY"
     assert response.headers["X-XSS-Protection"] == "1; mode=block"
+
+
+def test_app_starts_and_reports_health_with_ai_keys(monkeypatch):
+    """Startup and /health must work when AI providers are configured (CI has no keys)."""
+    from fastapi.testclient import TestClient
+    from main import app
+
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    with TestClient(app) as client:
+        response = client.get("/health")
+    assert response.status_code == 200
+    ai = response.json()["ai_service"]
+    assert ai["available"] is True
+    assert ai["groq_enabled"] is True

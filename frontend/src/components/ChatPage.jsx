@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useParams } from "react-router-dom";
 import ChatIcon from "../assets/chat.svg";
 import { apiService } from "../services/apiService";
@@ -453,9 +453,8 @@ function ChatPage({ onNavigate }) {
     loadChatFromUrl();
   }, [chatId, userId]);
 
-  // Load initial content when component mounts
-  useEffect(() => {
-    const loadChatExams = async () => {
+  // Load the current chat's exams; also used by the Refresh button
+  const loadChatExams = useCallback(async () => {
       try {
         setExamLoading(true);
 
@@ -482,10 +481,12 @@ function ChatPage({ onNavigate }) {
       } finally {
         setExamLoading(false);
       }
-    };
+  }, [currentChat]);
 
+  // Load initial content when component mounts
+  useEffect(() => {
     loadChatExams();
-  }, [userId, currentChat]);
+  }, [userId, loadChatExams]);
 
   // Create a demo exam for demonstration
   const createDemoExam = async () => {
