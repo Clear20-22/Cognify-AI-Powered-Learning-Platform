@@ -3,7 +3,7 @@ Core Configuration Settings
 Centralized configuration using Pydantic Settings
 """
 
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import List, Optional
 import os
 from functools import lru_cache
@@ -43,12 +43,21 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "your-secret-key-change-this-in-production"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
-    
+
+    # Access Control (RBAC)
+    # Comma-separated emails that are granted the admin role on sign-up/sign-in.
+    # Admins cannot self-register, so this is how the first admin is created.
+    ADMIN_EMAILS: str = ""
+
+    # Login lockout (NFR-SEC-07)
+    LOGIN_MAX_FAILED_ATTEMPTS: int = 5
+    LOGIN_LOCKOUT_MINUTES: int = 10
+
     # AI Service Settings
     GROQ_API_KEY: Optional[str] = None
     GEMINI_API_KEY: Optional[str] = None
-    AI_MODEL_GROQ: str = "llama-3.3-70b-versatile"
-    AI_MODEL_GEMINI: str = "gemini-2.0-flash-exp"
+    AI_MODEL_GROQ: str = "openai/gpt-oss-120b"
+    AI_MODEL_GEMINI: str = "gemini-3.8-flash"
     AI_MAX_TOKENS: int = 2048
     
     # Logging
@@ -57,6 +66,8 @@ class Settings(BaseSettings):
     class Config:
         env_file = ".env"
         case_sensitive = True
+        # Unknown keys in .env (e.g. from older templates) must not crash startup
+        extra = "ignore"
 
 
 @lru_cache()

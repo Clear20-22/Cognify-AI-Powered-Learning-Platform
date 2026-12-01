@@ -1,82 +1,119 @@
 """
 In-Memory Data Store
-Fallback storage when database is not available
+Fallback storage implementing IDataStore contract when MongoDB is unavailable.
 """
 
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Any
 from datetime import datetime
+from app.db.base import IDataStore
 
 
-class InMemoryDataStore:
-    """Simple in-memory data store for development without database"""
+class InMemoryDataStore(IDataStore):
+    """Full-featured in-memory datastore implementing IDataStore."""
     
     def __init__(self):
-        self.users: Dict[str, Dict] = {}
-        self.chats: Dict[str, Dict] = {}
-        self.exams: Dict[str, Dict] = {}
-        self.notes: Dict[str, Dict] = {}
-    
+        self.users: Dict[str, Dict[str, Any]] = {}
+        self.chats: Dict[str, Dict[str, Any]] = {}
+        self.exams: Dict[str, Dict[str, Any]] = {}
+        self.notes: Dict[str, Dict[str, Any]] = {}
+        self.assignments: Dict[str, Dict[str, Any]] = {}
+        self.submissions: Dict[str, Dict[str, Any]] = {}
+        self.files: Dict[str, Dict[str, Any]] = {}
+
     # User methods
-    async def add_user(self, user_id: str, user_data: Dict) -> Dict:
+    async def add_user(self, user_id: str, user_data: Dict[str, Any]) -> Dict[str, Any]:
         user_data["id"] = user_id
         user_data["created_at"] = datetime.now().isoformat()
         self.users[user_id] = user_data
         return user_data
     
-    async def get_user(self, user_id: str) -> Optional[Dict]:
+    async def get_user(self, user_id: str) -> Optional[Dict[str, Any]]:
         return self.users.get(user_id)
     
-    async def get_user_by_email(self, email: str) -> Optional[Dict]:
+    async def get_user_by_email(self, email: str) -> Optional[Dict[str, Any]]:
         for user in self.users.values():
             if user.get("email") == email:
                 return user
         return None
-    
+
+    async def update_user(self, user_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if user_id in self.users:
+            self.users[user_id].update(updates)
+            self.users[user_id]["updated_at"] = datetime.now().isoformat()
+            return self.users[user_id]
+        return None
+
+    async def list_users(self, limit: int = 100) -> List[Dict[str, Any]]:
+        return sorted(
+            self.users.values(),
+            key=lambda x: x.get("created_at", ""),
+            reverse=True
+        )[:limit]
+
     # Chat methods
-    async def add_chat(self, chat_id: str, chat_data: Dict) -> Dict:
+    async def add_chat(self, chat_id: str, chat_data: Dict[str, Any]) -> Dict[str, Any]:
         chat_data["id"] = chat_id
         chat_data["created_at"] = datetime.now().isoformat()
         self.chats[chat_id] = chat_data
         return chat_data
     
-    async def get_chat(self, chat_id: str) -> Optional[Dict]:
+    async def get_chat(self, chat_id: str) -> Optional[Dict[str, Any]]:
         return self.chats.get(chat_id)
     
-    async def get_user_chats(self, user_id: str) -> List[Dict]:
+    async def get_user_chats(self, user_id: str) -> List[Dict[str, Any]]:
         return [
             chat for chat in self.chats.values()
             if chat.get("user_id") == user_id
         ]
+
+    async def update_chat(self, chat_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if chat_id in self.chats:
+            self.chats[chat_id].update(updates)
+            self.chats[chat_id]["updated_at"] = datetime.now().isoformat()
+            return self.chats[chat_id]
+        return None
     
     # Exam methods
-    async def add_exam(self, exam_id: str, exam_data: Dict) -> Dict:
+    async def add_exam(self, exam_id: str, exam_data: Dict[str, Any]) -> Dict[str, Any]:
         exam_data["id"] = exam_id
         exam_data["created_at"] = datetime.now().isoformat()
         self.exams[exam_id] = exam_data
         return exam_data
     
-    async def get_exam(self, exam_id: str) -> Optional[Dict]:
+    async def get_exam(self, exam_id: str) -> Optional[Dict[str, Any]]:
         return self.exams.get(exam_id)
+
+    async def get_user_exams(self, user_id: str) -> List[Dict[str, Any]]:
+        return [
+            exam for exam in self.exams.values()
+            if exam.get("user_id") == user_id
+        ]
     
-    async def update_exam(self, exam_id: str, updates: Dict) -> Optional[Dict]:
+    async def update_exam(self, exam_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if exam_id in self.exams:
             self.exams[exam_id].update(updates)
             self.exams[exam_id]["updated_at"] = datetime.now().isoformat()
             return self.exams[exam_id]
         return None
+
+    async def delete_exam(self, exam_id: str) -> bool:
+        if exam_id in self.exams:
+            del self.exams[exam_id]
+            return True
+        return False
     
     # Note methods
-    async def add_note(self, note_id: str, note_data: Dict) -> Dict:
+    async def add_note(self, note_id: str, note_data: Dict[str, Any]) -> Dict[str, Any]:
         note_data["id"] = note_id
         note_data["created_at"] = datetime.now().isoformat()
         note_data["updated_at"] = datetime.now().isoformat()
         self.notes[note_id] = note_data
         return note_data
     
-    async def get_note(self, note_id: str) -> Optional[Dict]:
+    async def get_note(self, note_id: str) -> Optional[Dict[str, Any]]:
         return self.notes.get(note_id)
     
-    async def get_user_notes(self, user_id: str, limit: int = 100) -> List[Dict]:
+    async def get_user_notes(self, user_id: str, limit: int = 100) -> List[Dict[str, Any]]:
         user_notes = [
             note for note in self.notes.values()
             if note.get("user_id") == user_id
@@ -87,7 +124,7 @@ class InMemoryDataStore:
             reverse=True
         )[:limit]
     
-    async def update_note(self, note_id: str, updates: Dict) -> Optional[Dict]:
+    async def update_note(self, note_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if note_id in self.notes:
             self.notes[note_id].update(updates)
             self.notes[note_id]["updated_at"] = datetime.now().isoformat()
@@ -99,3 +136,67 @@ class InMemoryDataStore:
             del self.notes[note_id]
             return True
         return False
+
+    # Assignment methods
+    @staticmethod
+    def _matches(item: Dict[str, Any], filters: Dict[str, Any]) -> bool:
+        return all(item.get(key) == value for key, value in filters.items())
+
+    async def add_assignment(self, assignment_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        data["id"] = assignment_id
+        data["created_at"] = datetime.now().isoformat()
+        self.assignments[assignment_id] = data
+        return data
+
+    async def get_assignment(self, assignment_id: str) -> Optional[Dict[str, Any]]:
+        return self.assignments.get(assignment_id)
+
+    async def list_assignments(self, filters: Dict[str, Any], limit: int = 500) -> List[Dict[str, Any]]:
+        matching = [a for a in self.assignments.values() if self._matches(a, filters)]
+        return sorted(matching, key=lambda x: x.get("created_at", ""), reverse=True)[:limit]
+
+    async def update_assignment(self, assignment_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if assignment_id in self.assignments:
+            self.assignments[assignment_id].update(updates)
+            self.assignments[assignment_id]["updated_at"] = datetime.now().isoformat()
+            return self.assignments[assignment_id]
+        return None
+
+    async def delete_assignment(self, assignment_id: str) -> bool:
+        return self.assignments.pop(assignment_id, None) is not None
+
+    # Submission methods
+    async def save_submission(self, submission_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        data["id"] = submission_id
+        self.submissions[submission_id] = data
+        return data
+
+    async def get_submission(self, submission_id: str) -> Optional[Dict[str, Any]]:
+        return self.submissions.get(submission_id)
+
+    async def list_submissions(self, filters: Dict[str, Any], limit: int = 1000) -> List[Dict[str, Any]]:
+        matching = [s for s in self.submissions.values() if self._matches(s, filters)]
+        return sorted(matching, key=lambda x: x.get("submitted_at", ""), reverse=True)[:limit]
+
+    async def update_submission(self, submission_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if submission_id in self.submissions:
+            self.submissions[submission_id].update(updates)
+            self.submissions[submission_id]["updated_at"] = datetime.now().isoformat()
+            return self.submissions[submission_id]
+        return None
+
+    async def delete_submissions(self, filters: Dict[str, Any]) -> int:
+        doomed = [sid for sid, s in self.submissions.items() if self._matches(s, filters)]
+        for sid in doomed:
+            del self.submissions[sid]
+        return len(doomed)
+
+    # File storage
+    async def store_file(self, file_id: str, filename: str, content_type: str, data: bytes) -> None:
+        self.files[file_id] = {"filename": filename, "content_type": content_type, "data": data}
+
+    async def get_file(self, file_id: str) -> Optional[Dict[str, Any]]:
+        return self.files.get(file_id)
+
+    async def delete_file(self, file_id: str) -> bool:
+        return self.files.pop(file_id, None) is not None

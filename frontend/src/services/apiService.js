@@ -1,3 +1,34 @@
+// DTO Adapters (Adapter Pattern) for API normalization
+export const adaptExamData = (rawExam) => {
+  if (!rawExam) return null;
+  return {
+    id: rawExam.id || rawExam._id || rawExam.exam_id,
+    topic: rawExam.topic || 'General Topic',
+    difficulty: rawExam.difficulty || 'intermediate',
+    numQuestions: rawExam.num_questions || (rawExam.questions ? rawExam.questions.length : 0),
+    questions: (rawExam.questions || []).map((q, idx) => ({
+      index: q.index !== undefined ? q.index : idx,
+      question: q.question || '',
+      options: q.options || [],
+      correct: q.correct || null
+    })),
+    score: rawExam.score || null,
+    submitted: !!rawExam.submitted,
+    createdAt: rawExam.created_at || new Date().toISOString()
+  };
+};
+
+export const adaptDocumentData = (rawDoc) => {
+  if (!rawDoc) return null;
+  return {
+    id: rawDoc.id || rawDoc._id,
+    filename: rawDoc.filename || rawDoc.name || 'Untitled Document',
+    fileType: rawDoc.file_type || rawDoc.type || 'pdf',
+    charCount: rawDoc.char_count || 0,
+    uploadedAt: rawDoc.uploaded_at || rawDoc.created_at || new Date().toISOString()
+  };
+};
+
 // Simple API service for backend communication
 class ApiService {
   constructor() {
@@ -360,19 +391,40 @@ class ApiService {
   }
 
   // Notes API methods
-  async saveNote(userId, content, chatId = null, pdfName = null, tags = []) {
+  // Notes are private to their owner (FR-NOTE-04), so every call sends the user's token.
+  // A demo session has no account on the server, so it has no notes.
+  notesHeaders() {
+    return this.authHeaders('Sign in to save and view notes');
+  }
+
+  // Headers for endpoints that require a signed-in account
+  authHeaders(demoMessage = 'Please sign in to continue') {
+    const token = localStorage.getItem('access_token');
+    if (!token || token === 'demo-token') {
+      throw new Error(demoMessage);
+    }
+    return {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    };
+  }
+
+  isDemoSession() {
+    const token = localStorage.getItem('access_token');
+    return !token || token === 'demo-token';
+  }
+
+  async saveNote(userId, content, chatId = null, pdfName = null, tags = [], topic = null) {
     try {
       const response = await fetch(`${this.baseURL}/api/notes`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: this.notesHeaders(),
         body: JSON.stringify({
-          user_id: userId,
           content: content,
           chat_id: chatId,
           pdf_name: pdfName,
-          tags: tags
+          tags: tags,
+          topic: topic
         })
       });
 
@@ -390,10 +442,8 @@ class ApiService {
   async getNote(noteId) {
     try {
       const response = await fetch(`${this.baseURL}/api/notes/${noteId}`, {
-        method: 'GET', 
-        headers: {
-          'Content-Type': 'application/json'
-        }
+        method: 'GET',
+        headers: this.notesHeaders()
       });
 
       if (!response.ok) {
@@ -408,12 +458,13 @@ class ApiService {
   }
 
   async getUserNotes(userId, limit = 100) {
+    if (this.isDemoSession()) {
+      return { user_id: userId, total: 0, notes: [] };
+    }
     try {
       const response = await fetch(`${this.baseURL}/api/notes/users/${userId}/notes?limit=${limit}`, {
         method: 'GET',
-        headers: {
-          'Content-Type': 'application/json'
-        }
+        headers: this.notesHeaders()
       });
 
       if (!response.ok) {
@@ -431,9 +482,7 @@ class ApiService {
     try {
       const response = await fetch(`${this.baseURL}/api/notes/${noteId}`, {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: this.notesHeaders(),
         body: JSON.stringify(updates)
       });
 
@@ -452,9 +501,7 @@ class ApiService {
     try {
       const response = await fetch(`${this.baseURL}/api/notes/${noteId}`, {
         method: 'DELETE',
-        headers: {
-          'Content-Type': 'application/json'
-        }
+        headers: this.notesHeaders()
       });
 
       if (!response.ok) {
@@ -467,6 +514,132 @@ class ApiService {
       console.error('API Error:', error);
       throw new Error(`Failed to delete note: ${error.message}`);
     }
+  }
+
+  // Admin API methods (FR-AUTH-09) — the backend allows these for admins only
+  async adminRequest(path, options = {}) {
+    const response = await fetch(`${this.baseURL}/api/users${path}`, {
+      ...options,
+      headers: this.authHeaders()
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const detail = typeof data.detail === 'string' ? data.detail : `HTTP error! status: ${response.status}`;
+      throw new Error(detail);
+    }
+    return data;
+  }
+
+  async listUsers(limit = 500) {
+    return this.adminRequest(`?limit=${limit}`);
+  }
+
+  async setUserStatus(userId, isActive) {
+    return this.adminRequest(`/${userId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_active: isActive })
+    });
+  }
+
+  async setUserRole(userId, role) {
+    return this.adminRequest(`/${userId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role })
+    });
+  }
+
+  // Assignment API methods (FR-ASG-01..08)
+  // `body` is either a plain object (sent as JSON) or FormData (multipart, for files).
+  async assignmentRequest(path, { method = 'GET', body } = {}) {
+    const headers = this.authHeaders('Sign in to use assignments');
+    if (body instanceof FormData) {
+      delete headers['Content-Type']; // the browser sets the multipart boundary
+    }
+    const response = await fetch(`${this.baseURL}/api/assignments${path}`, {
+      method,
+      headers,
+      body: body instanceof FormData ? body : body && JSON.stringify(body)
+    });
+    if (response.status === 204) return null;
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      const detail = data && (typeof data.detail === 'string' ? data.detail : data.detail?.[0]?.msg);
+      throw new Error(detail || `HTTP error! status: ${response.status}`);
+    }
+    return data;
+  }
+
+  async listAssignments() {
+    return this.assignmentRequest('');
+  }
+
+  async createAssignment(fields, files = []) {
+    const form = new FormData();
+    Object.entries(fields).forEach(([key, value]) => {
+      if (value !== undefined && value !== null) form.append(key, value);
+    });
+    files.forEach((file) => form.append('files', file));
+    return this.assignmentRequest('', { method: 'POST', body: form });
+  }
+
+  async updateAssignment(assignmentId, updates) {
+    return this.assignmentRequest(`/${assignmentId}`, { method: 'PATCH', body: updates });
+  }
+
+  async deleteAssignment(assignmentId) {
+    return this.assignmentRequest(`/${assignmentId}`, { method: 'DELETE' });
+  }
+
+  async submitAssignment(assignmentId, text, file = null) {
+    const form = new FormData();
+    form.append('text', text || '');
+    if (file) form.append('file', file);
+    return this.assignmentRequest(`/${assignmentId}/submission`, { method: 'POST', body: form });
+  }
+
+  async getMySubmission(assignmentId) {
+    return this.assignmentRequest(`/${assignmentId}/submission`);
+  }
+
+  async listSubmissions(assignmentId) {
+    return this.assignmentRequest(`/${assignmentId}/submissions`);
+  }
+
+  async gradeSubmission(assignmentId, submissionId, marks, feedback) {
+    return this.assignmentRequest(`/${assignmentId}/submissions/${submissionId}/grade`, {
+      method: 'PATCH',
+      body: { marks, feedback }
+    });
+  }
+
+  // Files need the auth token, so they are fetched and saved instead of opened as links
+  async downloadAssignmentFile(path, filename) {
+    const headers = this.authHeaders('Sign in to download files');
+    delete headers['Content-Type'];
+    const response = await fetch(`${this.baseURL}/api/assignments${path}`, { headers });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(typeof data.detail === 'string' ? data.detail : 'Download failed');
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async downloadAttachment(assignmentId, file) {
+    return this.downloadAssignmentFile(`/${assignmentId}/attachments/${file.file_id}`, file.filename);
+  }
+
+  async downloadSubmissionFile(assignmentId, submission) {
+    return this.downloadAssignmentFile(
+      `/${assignmentId}/submissions/${submission.id}/file`,
+      submission.file.filename
+    );
   }
 
   // Document API methods

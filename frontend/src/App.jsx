@@ -10,8 +10,13 @@ import Performance from "./components/Performance";
 import StudyPatterns from "./components/StudyPatterns";
 import PracticeTest from "./components/PracticeTest";
 import AuthModal from "./components/AuthModal";
+import ProfileSettings from "./components/ProfileSettings";
+import AdminUsers from "./components/AdminUsers";
+import Assignments from "./components/Assignments";
 import { AuthProvider, useAuth } from "./hooks/useAuth.jsx";
 import "./index.css";
+import LiveQuiz, { LiveQuizNavigation } from "./components/LiveQuiz.jsx";
+import LiveQuizHost from "./components/LiveQuizHost.jsx";
 
 function AppContent() {
   const { user, loading, signInAnonymously } = useAuth();
@@ -60,6 +65,8 @@ function AppContent() {
 
   return (
     <div className="App">
+      {/* Masum: live navigation and private notifications (FR-RT-01..07). */}
+      {user && <LiveQuizNavigation />}
       <Routes>
         <Route
           path="/"
@@ -157,6 +164,40 @@ function AppContent() {
           element={
             user ? (
               <PracticeTest onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
+        {/* Account pages (AKRAM): each page also redirects users without access */}
+        <Route
+          path="/profile"
+          element={
+            user ? (
+              <ProfileSettings onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
+        <Route
+          path="/admin"
+          element={
+            user ? (
+              <AdminUsers onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
+        {/* Masum: each live page enforces its account role. */}
+        <Route path="/live" element={user ? <LiveQuiz /> : <Navigate to="/" replace />} />
+        <Route path="/live/host" element={user ? <LiveQuizHost /> : <Navigate to="/" replace />} />
+        <Route
+          path="/assignments"
+          element={
+            user ? (
+              <Assignments onNavigate={handleNavigate} />
             ) : (
               <Navigate to="/" replace />
             )
