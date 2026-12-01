@@ -182,7 +182,7 @@ access-control + account + assignment backbone, which everything else depends on
 - [x] **Assignment module (NEW):** create / submit / deadline / grade / feedback — `FR-ASG-01..08` *(page `/assignments`; see Integration Notes §8)*
 - [x] Notes: course/topic tag + keyword search — `FR-NOTE-02/03`
 - [x] **Teacher Dashboard (NEW, read-only aggregator):** consumes others' APIs — `FR-TDSH-01/03` *(page `/teacher`, API `GET /api/assignments/dashboard`; see Integration Notes §8)*
-- [ ] README fixes (model names, component tree) + resolve 20MB vs 50MB decision
+- [x] README fixes (model names, component tree) + resolve 20MB vs 50MB decision *(README lists both real limits: documents 50 MB, assignments 20 MB; changing the documents limit is SOJIB's call)*
 
 **You expose (contract for others):** `require_role()` dependency, `current_user.role`.
 Publish this first — Arik, Mim, Masum all need it.
