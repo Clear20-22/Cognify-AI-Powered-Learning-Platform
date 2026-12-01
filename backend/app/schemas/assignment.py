@@ -129,3 +129,65 @@ class AssignmentResponse(BaseModel):
 class AssignmentListResponse(BaseModel):
     assignments: List[AssignmentResponse]
     total: int
+
+
+# ---------------------------------------------------------------------------
+# Teacher dashboard (FR-TDSH-01..03)
+# ---------------------------------------------------------------------------
+
+class DashboardTotals(BaseModel):
+    assignments: int
+    open_assignments: int
+    submissions: int
+    awaiting_review: int
+    graded: int
+    late_submissions: int
+    students: int
+    average_percent: Optional[float] = Field(None, description="Average score of graded work, in percent")
+
+
+class DashboardAssignment(BaseModel):
+    id: str
+    title: str
+    course_id: Optional[str] = None
+    deadline: datetime
+    is_past_deadline: bool
+    max_marks: float
+    submission_count: int
+    graded_count: int
+    awaiting_review: int = Field(..., description="Submissions not graded yet (FR-TDSH-02)")
+    late_count: int
+    average_marks: Optional[float] = None
+    average_percent: Optional[float] = None
+
+
+class DashboardStudent(BaseModel):
+    student_id: str
+    student_name: str = ""
+    student_email: str = ""
+    submitted: int
+    graded: int
+    late: int
+    average_percent: Optional[float] = None
+
+
+class DashboardSubmission(BaseModel):
+    submission_id: str
+    assignment_id: str
+    assignment_title: str
+    student_name: str = ""
+    student_email: str = ""
+    submitted_at: datetime
+    is_late: bool = False
+    status: SubmissionStatus
+    marks: Optional[float] = None
+    max_marks: float
+
+
+class TeacherDashboardResponse(BaseModel):
+    """The teacher's own assignments, students and recent submissions (FR-TDSH-01, FR-TDSH-03)."""
+
+    totals: DashboardTotals
+    assignments: List[DashboardAssignment]
+    students: List[DashboardStudent]
+    recent_submissions: List[DashboardSubmission]

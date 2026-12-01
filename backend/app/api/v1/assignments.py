@@ -19,6 +19,7 @@ from app.schemas.assignment import (
     GradeRequest,
     SubmissionResponse,
     SubmissionListResponse,
+    TeacherDashboardResponse,
 )
 from app.services.assignment_service import AssignmentService, MAX_FILE_SIZE
 from app.api.deps import get_assignment_service, get_current_active_user, require_role
@@ -120,6 +121,24 @@ async def list_assignments(
         assignments = await service.list_assignments(current_user)
         items = [AssignmentResponse(**a) for a in assignments]
         return AssignmentListResponse(assignments=items, total=len(items))
+    except Exception as e:
+        raise _http_error(e)
+
+
+@router.get("/dashboard", response_model=TeacherDashboardResponse)
+async def teacher_dashboard(
+    teacher: dict = Depends(teacher_or_admin),
+    service: AssignmentService = Depends(get_assignment_service)
+):
+    """
+    Teacher dashboard summary (FR-TDSH-01..03). Teachers and admins only.
+
+    Teachers see only their own assignments and the students who submitted to them;
+    admins see every assignment. Includes per-assignment "awaiting review" counts,
+    per-student progress and the most recent submissions.
+    """
+    try:
+        return TeacherDashboardResponse(**await service.teacher_dashboard(teacher))
     except Exception as e:
         raise _http_error(e)
 
