@@ -1,10 +1,7 @@
 import React, { useState } from "react";
 import { useAuth } from "../hooks/useAuth.jsx";
 import Sidebar from "./Sidebar";
-import UnreadBadge from "./UnreadBadge";
-import { useUnreadBadges } from "../hooks/useUnreadBadges.jsx";
 import {
-  ChatBubbleLeftRightIcon,
   SparklesIcon,
   DocumentTextIcon,
   AcademicCapIcon,
@@ -77,13 +74,6 @@ const QuickActionCard = ({
 
 function Dashboard({ onNavigate }) {
   const { user, hasRole, isDemo } = useAuth();
-  const { counts, unreadChatIds } = useUnreadBadges();
-  // Floating chat button: opens the chat with unread replies if there is one.
-  const openChat = () => {
-    if (!onNavigate) return;
-    const unreadId = unreadChatIds[unreadChatIds.length - 1];
-    onNavigate(unreadId ? `chat/${encodeURIComponent(unreadId)}` : "chat");
-  };
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   // Quick actions mirror the sidebar pages (except Dashboard, Profile, Sign out),
@@ -192,26 +182,6 @@ function Dashboard({ onNavigate }) {
           </div>
         </div>
       </main>
-
-      {/* Floating chat button (bottom right) */}
-      <button
-        type="button"
-        onClick={openChat}
-        aria-label={counts.chat ? `Open chat (${counts.chat} unread)` : "Open chat"}
-        className="group fixed bottom-6 right-6 sm:bottom-8 sm:right-8 z-50 w-14 h-14 rounded-full bg-gradient-to-br from-red-500 to-red-700 text-white shadow-lg shadow-red-600/40 flex items-center justify-center transition-all duration-300 hover:scale-110 hover:shadow-xl hover:shadow-red-600/50 focus:outline-none focus-visible:ring-4 focus-visible:ring-red-300"
-      >
-        {/* Soft pulsing halo */}
-        <span className="absolute inset-0 rounded-full bg-red-500 opacity-40 animate-ping motion-reduce:hidden" />
-        <ChatBubbleLeftRightIcon className="relative w-7 h-7 transition-transform duration-300 group-hover:-rotate-12" />
-        <UnreadBadge count={counts.chat} className="absolute -top-1 -right-1" />
-        {/* Hover label that slides out to the left of the button */}
-        <span
-          role="tooltip"
-          className="pointer-events-none absolute right-full mr-3 top-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-gray-900 px-4 py-2 text-sm font-medium text-white shadow-lg opacity-0 translate-x-2 transition-all duration-300 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0"
-        >
-          {counts.chat ? "You have a new reply 💬" : "Got a question? Ask me ✨"}
-        </span>
-      </button>
     </div>
   );
 }

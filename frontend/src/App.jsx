@@ -15,6 +15,8 @@ import AdminUsers from "./components/AdminUsers";
 import Assignments from "./components/Assignments";
 import Classrooms from "./components/Classrooms";
 import TeacherDashboard from "./components/TeacherDashboard";
+import ProPlan from "./components/ProPlan";
+import FloatingProButton from "./components/FloatingProButton";
 import { AuthProvider, useAuth } from "./hooks/useAuth.jsx";
 import "./index.css";
 import LiveQuiz, { LiveQuizNavigation } from "./components/LiveQuiz.jsx";
@@ -78,6 +80,8 @@ function AppContent() {
     <div className="App">
       {/* Masum: live navigation and private notifications (FR-RT-01..07). */}
       {user && <LiveQuizNavigation />}
+      {/* Floating "Go Pro" button on every signed-in page */}
+      {user && <FloatingProButton />}
       <Routes>
         <Route
           path="/"
@@ -239,6 +243,16 @@ function AppContent() {
           element={
             user ? (
               <TeacherDashboard onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
+        <Route
+          path="/pro"
+          element={
+            user ? (
+              <ProPlan onNavigate={handleNavigate} />
             ) : (
               <Navigate to="/" replace />
             )
