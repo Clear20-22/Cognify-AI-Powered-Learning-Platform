@@ -11,7 +11,8 @@ function FloatingProButton() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
 
-  if (HIDDEN_ON.includes(pathname)) return null;
+  // Also hidden on chat pages: it would cover the Send button at the bottom right.
+  if (HIDDEN_ON.includes(pathname) || pathname === "/chat" || pathname.startsWith("/chat/")) return null;
 
   return (
     <button
