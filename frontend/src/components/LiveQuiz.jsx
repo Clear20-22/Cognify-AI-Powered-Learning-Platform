@@ -73,7 +73,7 @@ const LIVE_NAV_PATHS = ["/classrooms", "/teacher"];
 export function LiveQuizNavigation() {
   const { user, isDemo } = useAuth();
   const { pathname } = useLocation();
-  const { notifications, clearNotifications } = useLiveNotifications();
+  const { notifications, clearNotifications, clearingNotifications, notificationConnection, notificationError } = useLiveNotifications();
   if (!user || isDemo || !["student", "teacher"].includes(user.role)) return null;
   if (!LIVE_NAV_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
 
@@ -86,7 +86,9 @@ export function LiveQuizNavigation() {
       <details className="relative">
         <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-3 py-2 text-gray-700 hover:bg-gray-50"><BellIcon className="h-4 w-4" />Class updates{notifications.length > 0 && <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">{notifications.length}</span>}</summary>
         <section aria-label="Class notifications" className="absolute right-0 z-50 mt-2 max-h-96 w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-gray-200 bg-white p-5 shadow-lg">
-          <div className="mb-4 flex items-center justify-between gap-3"><h2 className="font-bold text-gray-900">Class updates</h2>{notifications.length > 0 && <button onClick={clearNotifications} className="text-xs font-medium text-gray-600 underline">Clear</button>}</div>
+          <div className="mb-4 flex items-center justify-between gap-3"><h2 className="font-bold text-gray-900">Class updates</h2>{notifications.length > 0 && <button onClick={clearNotifications} disabled={clearingNotifications} className="text-xs font-medium text-gray-600 underline disabled:opacity-50">{clearingNotifications ? "Clearing…" : "Clear"}</button>}</div>
+          {notificationError && <p role="alert" className="mb-3 text-sm text-red-700">{notificationError}</p>}
+          {notificationConnection !== "connected" && <p role="status" className="mb-3 text-xs text-gray-500">{notificationConnection === "reconnecting" ? "Reconnecting to class updates…" : notificationConnection === "connecting" ? "Connecting to class updates…" : "Class updates are disconnected."}</p>}
           {notifications.length ? <ul className="space-y-4" aria-live="polite">{notifications.map((notification) => <li key={notification.id} className="border-l-2 border-red-200 pl-3"><p className="font-semibold text-gray-900">{notification.title}</p><p className="mt-1 whitespace-pre-wrap text-sm text-gray-600">{notification.message}</p></li>)}</ul> : <p className="text-sm text-gray-500">New quizzes, assignments, and released marks will appear here.</p>}
         </section>
       </details>

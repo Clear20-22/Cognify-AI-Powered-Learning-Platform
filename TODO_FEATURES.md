@@ -111,13 +111,15 @@
 - [x] Teacher advances questions, pushed < 1s to all `FR-RT-03` (verified locally)
 - [x] One answer per student per question `FR-RT-04`
 - [x] Live leaderboard updates < 1s `FR-RT-05` (verified locally)
-- [x] Reconnect with same room code, keep score `FR-RT-06`
-- [ ] Real-time notifications (new quiz/assignment/marks) `FR-RT-07`
+- [x] Reconnect with same room code, keep score `FR-RT-06` (MongoDB recovery across backend restart)
+- [x] Real-time notifications (new quiz/assignment/marks) `FR-RT-07`
 
-  Masum's authenticated private stream, replay and global notification panel are
-  implemented. Quiz/assignment owners must publish authorized events through
-  `get_live_service(request).notifications.publish(...)` when those modules ship;
-  see `backend/app/realtime/README.md`. Subsecond delivery depends on the deployed network.
+  Live quiz start/results and successful classroom assignment creation/grading
+  publish private authorized events. Rooms, scores, notification replay and
+  dismissal use the connected `cognify_db`; configured storage failures return 503.
+  Future quiz modules can use the documented trusted publish contract.
+  See `backend/app/realtime/README.md`. One backend worker is required;
+  subsecond delivery depends on the deployed network.
 
 ### Other
 - [ ] Export course results as CSV `FR-ANL-08`

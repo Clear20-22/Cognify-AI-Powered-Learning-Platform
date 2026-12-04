@@ -251,6 +251,11 @@ async def internal_error_handler(request, exc):
 from app.api.v1.live import ws_router as live_ws_router
 app.include_router(live_ws_router)
 
+# Masum: publish private updates after successful authorized assignment actions.
+from app.api.v1.live import get_live_service
+from app.realtime.integration import RealtimeNotificationMiddleware
+app.add_middleware(RealtimeNotificationMiddleware, service_factory=get_live_service)
+
 
 if __name__ == "__main__":
     import uvicorn

@@ -1,4 +1,4 @@
-"""Bounded, process-local WebSocket fan-out and targeted notifications."""
+"""Bounded WebSocket fan-out and durable private notifications."""
 
 import asyncio
 from collections import OrderedDict, deque
@@ -101,17 +101,18 @@ class NotificationBroker:
 
     Integrating services must derive recipient IDs from their own authorization
     rules before calling publish. There is intentionally no client publish API.
-    This broker, like live rooms, requires a single backend process.
+    Socket delivery requires a single backend process; replay can be durable.
     """
 
     EVENTS = frozenset({"quiz_published", "assignment_created", "marks_released"})
 
-    def __init__(self, max_users=5000, history_size=50, send_timeout=0.5):
+    def __init__(self, max_users=5000, history_size=50, send_timeout=0.5, repository=None):
         if max_users < 1 or history_size < 1:
             raise ValueError("Notification limits must be positive")
         self.max_users = max_users
         self.history_size = history_size
         self.send_timeout = send_timeout
+        self.repository = repository
         self._history: OrderedDict[str, deque] = OrderedDict()
         self._connections: dict[str, dict[int, _Connection]] = {}
         self._sockets: dict[int, _Connection] = {}
@@ -120,8 +121,52 @@ class NotificationBroker:
     def recent(self, user_id: str):
         return [dict(item) for item in self._history.get(user_id, ())]
 
+    def _remember(self, user_id, history):
+        if user_id not in self._history and len(self._history) >= self.max_users:
+            self._history.popitem(last=False)
+        self._history[user_id] = deque((dict(item) for item in history), maxlen=self.history_size)
+        self._history.move_to_end(user_id)
+
+    async def _load_history(self, user_id):
+        if self.repository is not None:
+            try:
+                await self.repository.initialize()
+                self._remember(user_id, await self.repository.load_notifications(user_id, self.history_size))
+            except Exception as exc:
+                raise LiveQuizError(503, "storage_unavailable", "Class updates are unavailable. Please retry.") from exc
+        return self.recent(user_id)
+
+    async def recent_history(self, user_id):
+        async with self._lock:
+            return await self._load_history(user_id)
+
+    async def dismiss(self, user_id, notification_ids):
+        async with self._lock:
+            if self.repository is not None:
+                try:
+                    await self.repository.initialize()
+                    history = await self.repository.dismiss_notifications(user_id, notification_ids)
+                except Exception as exc:
+                    raise LiveQuizError(503, "storage_unavailable", "Class updates could not be cleared. Please retry.") from exc
+            else:
+                dismissed = set(notification_ids or ())
+                history = [item for item in self.recent(user_id)
+                           if notification_ids is not None and item["id"] not in dismissed]
+            self._remember(user_id, history)
+
+            async def send(connection):
+                try:
+                    await connection.send({"type": "notifications", "notifications": history}, self.send_timeout)
+                except Exception:
+                    self.unsubscribe(user_id, connection.websocket)
+                    await _close(connection.websocket)
+
+            await asyncio.gather(*(send(connection) for connection in list(self._connections.get(user_id, {}).values())))
+            return self.recent(user_id)
+
     async def subscribe(self, user_id: str, websocket):
         async with self._lock:
+            await self._load_history(user_id)
             if user_id not in self._connections and len(self._connections) >= self.max_users:
                 raise LiveQuizError(503, "notification_capacity", "Notification connections are full; try again later")
             user_connections = self._connections.setdefault(user_id, {})
@@ -182,6 +227,12 @@ class NotificationBroker:
             notification["room_code"] = room_code
 
         async with self._lock:
+            if self.repository is not None:
+                try:
+                    await self.repository.initialize()
+                    await self.repository.save_notification(recipients, notification, self.history_size)
+                except Exception as exc:
+                    raise LiveQuizError(503, "storage_unavailable", "Class update could not be saved. Please retry.") from exc
             for user_id in recipients:
                 if user_id not in self._history:
                     if len(self._history) >= self.max_users:
