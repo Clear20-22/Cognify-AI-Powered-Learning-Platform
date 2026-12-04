@@ -49,6 +49,14 @@ class CourseService:
             ]
         return courses
 
+    async def get_enrolled_course_ids(self, student_id: str) -> list[str]:
+        courses = await self.data_store.list_courses()
+        return [
+            course["id"]
+            for course in courses
+            if student_id in course.get("enrolled_student_ids", [])
+        ]
+
     async def update_course(self, course_id: str, updates: dict):
         return await self.data_store.update_course(course_id, updates)
 

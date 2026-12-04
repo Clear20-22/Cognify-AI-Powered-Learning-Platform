@@ -78,6 +78,14 @@ async def list_courses(
     return CourseListResponse(total=len(courses), courses=[course_response(c, user) for c in courses])
 
 
+@router.get("/enrolled", response_model=list[str])
+async def list_enrolled_course_ids(
+    user: dict = Depends(require_role(UserRole.STUDENT)),
+    service: CourseService = Depends(get_course_service),
+):
+    return await service.get_enrolled_course_ids(user["id"])
+
+
 @router.get("/{course_id}", response_model=CourseResponse)
 async def get_course(
     course_id: str,
