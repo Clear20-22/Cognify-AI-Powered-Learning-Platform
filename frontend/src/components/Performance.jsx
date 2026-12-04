@@ -22,7 +22,7 @@ import {
 } from "@heroicons/react/24/outline";
 
 function Performance({ onNavigate }) {
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const userId = useUserId();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -274,12 +274,6 @@ function Performance({ onNavigate }) {
     loadPerformanceData();
   }, [userId]);
 
-  const handleSignOut = async () => {
-    await signOut();
-    if (onNavigate) {
-      onNavigate("landing");
-    }
-  };
 
   const StatCard = ({ icon: Icon, label, value, subtitle, color, trend }) => (
     <div className="bg-white rounded-xl p-6 shadow-md hover:shadow-lg transition-all border border-gray-100">

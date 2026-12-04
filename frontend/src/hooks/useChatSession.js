@@ -16,7 +16,7 @@ export function useChatSession(initialChatId = null) {
     const userMsg = { id: Date.now(), role: "user", content };
     setMessages((prev) => [...prev, userMsg]);
 
-    try:
+    try {
       const response = await apiService.sendMessage(chatId, content, selectedDocumentId);
       if (response && response.message) {
         const assistantMsg = {

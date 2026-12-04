@@ -3,7 +3,7 @@ API v1 Router - Main router combining all v1 endpoints
 """
 
 from fastapi import APIRouter
-from app.api.v1 import auth, users, chat, exams, notes, documents
+from app.api.v1 import auth, users, chat, exams, notes, documents, classrooms
 
 router = APIRouter(prefix="/api")
 
@@ -18,3 +18,11 @@ router.include_router(documents.router, tags=["Documents"])
 # ARIK — Course Management (FR-CRS)
 from app.api.v1 import courses
 router.include_router(courses.router, tags=["Courses"])
+router.include_router(classrooms.router, tags=["Classrooms"])
+
+# Masum: live quiz HTTP routes (FR-RT-01..07).
+from app.api.v1.live import router as live_router
+router.include_router(live_router)
+# Assignments (AKRAM)
+from app.api.v1 import assignments  # noqa: E402
+router.include_router(assignments.router, tags=["Assignments"])

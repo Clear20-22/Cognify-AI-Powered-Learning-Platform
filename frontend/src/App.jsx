@@ -12,8 +12,18 @@ import PracticeTest from "./components/PracticeTest";
 import AuthModal from "./components/AuthModal";
 import Courses from "./components/Courses";
 import CourseDetail from "./components/CourseDetail";
+import ProfileSettings from "./components/ProfileSettings";
+import AdminUsers from "./components/AdminUsers";
+import Assignments from "./components/Assignments";
+import Classrooms from "./components/Classrooms";
+import TeacherDashboard from "./components/TeacherDashboard";
+import ProPlan from "./components/ProPlan";
+import FloatingProButton from "./components/FloatingProButton";
 import { AuthProvider, useAuth } from "./hooks/useAuth.jsx";
 import "./index.css";
+import LiveQuiz, { LiveQuizNavigation } from "./components/LiveQuiz.jsx";
+import LiveQuizHost from "./components/LiveQuizHost.jsx";
+import { UnreadBadgesProvider } from "./hooks/useUnreadBadges.jsx";
 
 function AppContent() {
   const { user, loading, signInAnonymously } = useAuth();
@@ -49,6 +59,14 @@ function AppContent() {
     }
   }, [user, location.pathname, navigate]);
 
+  React.useEffect(() => {
+    const handleExpiredSession = () => {
+      setShowAuthModal(true);
+    };
+    window.addEventListener("cognify:session-expired", handleExpiredSession);
+    return () => window.removeEventListener("cognify:session-expired", handleExpiredSession);
+  }, []);
+
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-100 flex items-center justify-center">
@@ -62,6 +80,10 @@ function AppContent() {
 
   return (
     <div className="App">
+      {/* Masum: live navigation and private notifications (FR-RT-01..07). */}
+      {user && <LiveQuizNavigation />}
+      {/* Floating "Go Pro" button on every signed-in page */}
+      {user && <FloatingProButton />}
       <Routes>
         <Route
           path="/"
@@ -185,6 +207,80 @@ function AppContent() {
             )
           }
         />
+        {/* Account pages (AKRAM): each page also redirects users without access */}
+        <Route
+          path="/profile"
+          element={
+            user ? (
+              <ProfileSettings onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
+        <Route
+          path="/admin"
+          element={
+            user ? (
+              <AdminUsers onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
+        {/* Masum: each live page enforces its account role. */}
+        <Route path="/live" element={user ? <LiveQuiz /> : <Navigate to="/" replace />} />
+        <Route path="/live/host" element={user ? <LiveQuizHost /> : <Navigate to="/" replace />} />
+        <Route
+          path="/assignments"
+          element={
+            user ? (
+              <Assignments onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
+        <Route
+          path="/classrooms"
+          element={
+            user ? (
+              <Classrooms onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
+        <Route
+          path="/classrooms/:classroomId"
+          element={
+            user ? (
+              <Classrooms onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
+        <Route
+          path="/teacher"
+          element={
+            user ? (
+              <TeacherDashboard onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
+        <Route
+          path="/pro"
+          element={
+            user ? (
+              <ProPlan onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </div>
@@ -194,7 +290,10 @@ function AppContent() {
 function App() {
   return (
     <AuthProvider>
-      <AppContent />
+      {/* Sidebar unread badges (chat replies, classroom announcements) */}
+      <UnreadBadgesProvider>
+        <AppContent />
+      </UnreadBadgesProvider>
     </AuthProvider>
   );
 }

@@ -18,7 +18,11 @@ class InMemoryDataStore(IDataStore):
         self.notes: Dict[str, Dict[str, Any]] = {}
         self.courses: Dict[str, Dict[str, Any]] = {}
         self.course_material_files: Dict[str, bytes] = {}
-    
+        self.assignments: Dict[str, Dict[str, Any]] = {}
+        self.classrooms: Dict[str, Dict[str, Any]] = {}
+        self.classroom_announcements: Dict[str, Dict[str, Any]] = {}
+        self.submissions: Dict[str, Dict[str, Any]] = {}
+        self.files: Dict[str, Dict[str, Any]] = {}
     # User methods
     async def add_user(self, user_id: str, user_data: Dict[str, Any]) -> Dict[str, Any]:
         user_data["id"] = user_id
@@ -178,3 +182,102 @@ class InMemoryDataStore(IDataStore):
             del self.notes[note_id]
             return True
         return False
+
+    # Assignment methods
+    @staticmethod
+    def _matches(item: Dict[str, Any], filters: Dict[str, Any]) -> bool:
+        return all(item.get(key) == value for key, value in filters.items())
+
+    async def add_assignment(self, assignment_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        data["id"] = assignment_id
+        data["created_at"] = datetime.now().isoformat()
+        self.assignments[assignment_id] = data
+        return data
+
+    async def get_assignment(self, assignment_id: str) -> Optional[Dict[str, Any]]:
+        return self.assignments.get(assignment_id)
+
+    async def list_assignments(self, filters: Dict[str, Any], limit: int = 500) -> List[Dict[str, Any]]:
+        matching = [a for a in self.assignments.values() if self._matches(a, filters)]
+        return sorted(matching, key=lambda x: x.get("created_at", ""), reverse=True)[:limit]
+
+    async def update_assignment(self, assignment_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if assignment_id in self.assignments:
+            self.assignments[assignment_id].update(updates)
+            self.assignments[assignment_id]["updated_at"] = datetime.now().isoformat()
+            return self.assignments[assignment_id]
+        return None
+
+    async def delete_assignment(self, assignment_id: str) -> bool:
+        return self.assignments.pop(assignment_id, None) is not None
+
+    # Classroom methods
+    async def add_classroom(self, classroom_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        data["id"] = classroom_id
+        data["created_at"] = datetime.now().isoformat()
+        self.classrooms[classroom_id] = data
+        return data
+
+    async def get_classroom(self, classroom_id: str) -> Optional[Dict[str, Any]]:
+        return self.classrooms.get(classroom_id)
+
+    async def list_classrooms(self, filters: Dict[str, Any], limit: int = 500) -> List[Dict[str, Any]]:
+        matching = [c for c in self.classrooms.values() if self._matches(c, filters)]
+        return sorted(matching, key=lambda x: x.get("created_at", ""), reverse=True)[:limit]
+
+    async def add_classroom_student(self, classroom_id: str, student_id: str) -> Optional[Dict[str, Any]]:
+        classroom = self.classrooms.get(classroom_id)
+        if classroom is not None and student_id not in classroom["student_ids"]:
+            classroom["student_ids"].append(student_id)
+        return classroom
+
+    async def add_classroom_announcement(self, announcement_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        data["id"] = announcement_id
+        data["created_at"] = datetime.now().isoformat()
+        self.classroom_announcements[announcement_id] = data
+        return data
+
+    async def list_classroom_announcements(self, classroom_id: str, limit: int = 500) -> List[Dict[str, Any]]:
+        matching = [
+            announcement for announcement in self.classroom_announcements.values()
+            if announcement.get("classroom_id") == classroom_id
+        ]
+        return sorted(
+            matching, key=lambda announcement: announcement.get("created_at", ""), reverse=True
+        )[:limit]
+
+    # Submission methods
+    async def save_submission(self, submission_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        data["id"] = submission_id
+        self.submissions[submission_id] = data
+        return data
+
+    async def get_submission(self, submission_id: str) -> Optional[Dict[str, Any]]:
+        return self.submissions.get(submission_id)
+
+    async def list_submissions(self, filters: Dict[str, Any], limit: int = 1000) -> List[Dict[str, Any]]:
+        matching = [s for s in self.submissions.values() if self._matches(s, filters)]
+        return sorted(matching, key=lambda x: x.get("submitted_at", ""), reverse=True)[:limit]
+
+    async def update_submission(self, submission_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if submission_id in self.submissions:
+            self.submissions[submission_id].update(updates)
+            self.submissions[submission_id]["updated_at"] = datetime.now().isoformat()
+            return self.submissions[submission_id]
+        return None
+
+    async def delete_submissions(self, filters: Dict[str, Any]) -> int:
+        doomed = [sid for sid, s in self.submissions.items() if self._matches(s, filters)]
+        for sid in doomed:
+            del self.submissions[sid]
+        return len(doomed)
+
+    # File storage
+    async def store_file(self, file_id: str, filename: str, content_type: str, data: bytes) -> None:
+        self.files[file_id] = {"filename": filename, "content_type": content_type, "data": data}
+
+    async def get_file(self, file_id: str) -> Optional[Dict[str, Any]]:
+        return self.files.get(file_id)
+
+    async def delete_file(self, file_id: str) -> bool:
+        return self.files.pop(file_id, None) is not None

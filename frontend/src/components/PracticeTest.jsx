@@ -24,7 +24,7 @@ import {
 } from "@heroicons/react/24/outline";
 
 function PracticeTest({ onNavigate }) {
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const userId = useUserId();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -185,12 +185,6 @@ function PracticeTest({ onNavigate }) {
     }
   };
 
-  const handleSignOut = async () => {
-    await signOut();
-    if (onNavigate) {
-      onNavigate("landing");
-    }
-  };
 
   const handleContinueTest = async (exam) => {
     try {
@@ -574,12 +568,6 @@ function PracticeTest({ onNavigate }) {
                 </h1>
               </div>
 
-              <button
-                onClick={handleSignOut}
-                className="px-4 py-2 text-sm text-gray-700 hover:text-red-600 font-medium transition-colors"
-              >
-                Sign Out
-              </button>
             </div>
           </div>
         </nav>

@@ -12,7 +12,7 @@ class SignUpRequest(BaseModel):
     """Schema for user sign-up request."""
 
     email: EmailStr = Field(..., description="User email")
-    password: str = Field(..., max_length=128, description="User password (min 8 chars, upper, lower, digit)")
+    password: str = Field(..., min_length=6, max_length=128, description="User password (minimum 6 characters)")
     fullName: str = Field(..., min_length=1, max_length=100, description="User full name")
     role: UserRole = Field(default=UserRole.STUDENT, description="Account role: student or teacher")
 
@@ -120,7 +120,7 @@ class ChangePasswordRequest(BaseModel):
     """Schema for changing password after confirming the current one (FR-AUTH-10)."""
 
     current_password: str = Field(..., max_length=128, description="Current password")
-    new_password: str = Field(..., max_length=128, description="New password")
+    new_password: str = Field(..., min_length=6, max_length=128, description="New password")
 
     @field_validator("new_password")
     @classmethod

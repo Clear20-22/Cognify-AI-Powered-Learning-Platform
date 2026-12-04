@@ -1,6 +1,5 @@
 import React from "react";
 import {
-  SparklesIcon,
   ChatBubbleLeftRightIcon,
   DocumentTextIcon,
   BookOpenIcon,
@@ -9,8 +8,19 @@ import {
   TrophyIcon,
   ClockIcon,
   XMarkIcon,
+  BuildingLibraryIcon,
+  UserCircleIcon,
+  ShieldCheckIcon,
+  PresentationChartBarIcon,
+  ArrowRightStartOnRectangleIcon,
 } from "@heroicons/react/24/outline";
+import { useAuth } from "../hooks/useAuth.jsx";
+import Avatar from "./Avatar";
+import { useUnreadBadges } from "../hooks/useUnreadBadges.jsx";
+import UnreadBadge from "./UnreadBadge";
 
+// GitHub-style account sidebar:
+//   identity (avatar + name) -> Profile -> app pages -> role pages -> Sign out
 function Sidebar({
   sidebarOpen,
   setSidebarOpen,
@@ -18,7 +28,18 @@ function Sidebar({
   currentPage = "dashboard",
   theme = "white",
 }) {
-  const navItems = [
+  const { user, hasRole, isDemo, signOut } = useAuth();
+  const { counts, unreadChatIds } = useUnreadBadges();
+
+  const displayName = user?.name || user?.email?.split("@")[0] || "Guest";
+  const handle = user?.email?.split("@")[0] || (isDemo ? "demo" : "");
+
+  // Groups are separated by a divider, like GitHub's account menu.
+  const groups = [];
+  if (!isDemo) {
+    groups.push([{ id: "profile", icon: UserCircleIcon, label: "Profile" }]);
+  }
+  const mainItems = [
     { id: "dashboard", icon: ChartBarIcon, label: "Dashboard" },
     { id: "chat", icon: ChatBubbleLeftRightIcon, label: "Chat" },
     { id: "notes", icon: DocumentTextIcon, label: "Notes" },
@@ -27,32 +48,59 @@ function Sidebar({
     { id: "performance", icon: TrophyIcon, label: "Performance" },
     { id: "history", icon: ClockIcon, label: "History" },
   ];
+  // Account pages, shown by role (FR-AUTH-07). Demo sessions have no account.
+  if (!isDemo) {
+    mainItems.push({ id: "classrooms", icon: BuildingLibraryIcon, label: "Classrooms" });
+  }
+  groups.push(mainItems);
+
+  const roleItems = [];
+  // Teacher dashboard (FR-TDSH-01)
+  if (!isDemo && hasRole("teacher", "admin")) {
+    roleItems.push({ id: "teacher", icon: PresentationChartBarIcon, label: "Teacher Dashboard" });
+  }
+  if (hasRole("admin")) {
+    roleItems.push({ id: "admin", icon: ShieldCheckIcon, label: "Admin" });
+  }
+  if (roleItems.length) groups.push(roleItems);
+
+  const handleSignOut = async () => {
+    await signOut();
+    if (onNavigate) onNavigate("landing");
+  };
 
   // Theme configurations
   const themes = {
     white: {
       bg: "bg-white",
-      logo: "bg-gradient-to-br from-red-600 to-red-800",
-      logoIcon: "text-white",
-      logoText: "text-red-800",
+      nameText: "text-gray-900",
+      handleText: "text-gray-500",
+      divider: "border-gray-200",
       activeButton: "bg-red-50 text-red-600",
       inactiveButton: "hover:bg-gray-100 text-gray-700",
+      signOutButton: "hover:bg-red-50 text-gray-700 hover:text-red-600",
       toggleButton: "hover:bg-gray-100 text-gray-700",
       closeButton: "hover:bg-gray-100 text-gray-600",
     },
     red: {
       bg: "bg-gradient-to-b from-red-900 via-red-800 to-red-900",
-      logo: "bg-white",
-      logoIcon: "text-red-600",
-      logoText: "text-white",
+      nameText: "text-white",
+      handleText: "text-red-200",
+      divider: "border-red-700",
       activeButton: "bg-red-700 text-white",
       inactiveButton: "hover:bg-red-700 text-red-100",
+      signOutButton: "hover:bg-red-700 text-red-100",
       toggleButton: "hover:bg-red-700 text-red-100",
       closeButton: "hover:bg-red-700 text-white",
     },
   };
 
   const currentTheme = themes[theme] || themes.white;
+
+  const itemClass = (extra) =>
+    `w-full flex items-center rounded-lg text-sm font-medium transition-colors ${
+      sidebarOpen ? "px-3 py-2 space-x-3" : "p-3 justify-center"
+    } ${extra}`;
 
   return (
     <>
@@ -72,100 +120,110 @@ function Sidebar({
           sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         } ${sidebarOpen ? "w-64" : "lg:w-16"}`}
       >
-        <div className={sidebarOpen ? "p-6" : "p-2"}>
-          {/* Logo Section */}
+        <div className={`h-full flex flex-col ${sidebarOpen ? "p-4" : "p-1"}`}>
+          {/* Identity: avatar + name + handle (GitHub-style header) */}
           <div
-            className={`mb-8 ${
-              sidebarOpen ? "flex items-center justify-between" : ""
+            className={`flex items-center pb-4 border-b ${currentTheme.divider} ${
+              sidebarOpen ? "justify-between" : "flex-col-reverse gap-2 pt-1"
             }`}
           >
-            <div
-              className={`flex items-center ${
-                sidebarOpen ? "space-x-3" : "justify-center"
-              }`}
-            >
-              <div
-                className={`w-10 h-10 flex-shrink-0 ${currentTheme.logo} rounded-xl flex items-center justify-center`}
-              >
-                <SparklesIcon className={`w-6 h-6 ${currentTheme.logoIcon}`} />
-              </div>
+            <div className={`flex items-center min-w-0 ${sidebarOpen ? "space-x-3" : ""}`}>
+              <Avatar
+                src={null}
+                alt={`${displayName}'s avatar`}
+                size={sidebarOpen ? "w-10 h-10" : "w-8 h-8"}
+                fallbackText={displayName[0].toUpperCase()}
+                className="flex-shrink-0"
+              />
               {sidebarOpen && (
-                <span className={`text-xl font-bold ${currentTheme.logoText}`}>
-                  Cognify AI
-                </span>
+                <div className="min-w-0">
+                  <p className={`text-sm font-semibold truncate ${currentTheme.nameText}`}>
+                    {displayName}
+                  </p>
+                  {handle && (
+                    <p className={`text-xs truncate ${currentTheme.handleText}`}>
+                      {handle}
+                    </p>
+                  )}
+                </div>
               )}
             </div>
-            {sidebarOpen && (
+            <div className="flex items-center flex-shrink-0">
+              {sidebarOpen && (
+                <button
+                  onClick={() => setSidebarOpen(false)}
+                  className={`lg:hidden p-2 ${currentTheme.closeButton} rounded-lg`}
+                  aria-label="Close sidebar"
+                >
+                  <XMarkIcon className="w-5 h-5" />
+                </button>
+              )}
               <button
-                onClick={() => setSidebarOpen(false)}
-                className={`lg:hidden p-2 ${currentTheme.closeButton} rounded-lg flex-shrink-0`}
+                onClick={() => setSidebarOpen(!sidebarOpen)}
+                className={`hidden lg:flex items-center justify-center p-1.5 ${currentTheme.toggleButton} rounded-lg`}
+                title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+                aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
               >
-                <XMarkIcon className="w-5 h-5" />
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3.5" y="5" width="17" height="14" rx="1.5" strokeWidth="1.8" />
+                  <path d="M9 5v14" strokeWidth="1.8" />
+                </svg>
               </button>
-            )}
+            </div>
           </div>
 
-          {/* Navigation Items */}
-          <nav className="space-y-2">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = currentPage === item.id;
-
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => onNavigate && onNavigate(item.id)}
-                  className={`w-full flex items-center rounded-xl font-medium transition-colors ${
-                    sidebarOpen ? "px-4 py-3 space-x-3" : "p-3 justify-center"
-                  } ${
-                    isActive
-                      ? currentTheme.activeButton
-                      : currentTheme.inactiveButton
-                  }`}
-                  title={item.label}
-                >
-                  <Icon className="w-5 h-5 flex-shrink-0" />
-                  {sidebarOpen && <span>{item.label}</span>}
-                </button>
-              );
-            })}
+          {/* Navigation groups */}
+          <nav className="flex-1 overflow-y-auto">
+            {groups.map((items, gi) => (
+              <div
+                key={gi}
+                className={`py-2 space-y-0.5 ${
+                  gi > 0 ? `border-t ${currentTheme.divider}` : ""
+                }`}
+              >
+                {items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = currentPage === item.id;
+                  const badge = counts[item.id] || 0;
+                  // With unread replies, Chat opens the chat that has them.
+                  const target =
+                    item.id === "chat" && unreadChatIds.length
+                      ? `chat/${encodeURIComponent(unreadChatIds[unreadChatIds.length - 1])}`
+                      : item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => onNavigate && onNavigate(target)}
+                      className={itemClass(
+                        isActive ? currentTheme.activeButton : currentTheme.inactiveButton
+                      )}
+                      title={badge ? `${item.label} (${badge} unread)` : item.label}
+                    >
+                      <span className="relative flex-shrink-0">
+                        <Icon className="w-5 h-5" />
+                        <UnreadBadge count={badge} className="absolute -top-2.5 -right-3" />
+                      </span>
+                      {sidebarOpen && <span>{item.label}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </nav>
 
-          {/* Toggle Button (Desktop Only) */}
-          <div
-            className={`absolute bottom-6 left-0 right-0 ${
-              sidebarOpen ? "px-6" : "px-2"
-            }`}
-          >
-            <button
-              onClick={() => setSidebarOpen(!sidebarOpen)}
-              className={`hidden lg:flex w-full items-center ${
-                currentTheme.toggleButton
-              } rounded-xl font-medium transition-colors ${
-                sidebarOpen ? "px-4 py-3 space-x-3" : "p-3 justify-center"
-              }`}
-              title={sidebarOpen ? "Close sidebar" : "Open sidebar"}
-            >
-              <svg
-                className="w-5 h-5 flex-shrink-0"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
+          {/* Sign out, always last */}
+          {user && (
+            <div className={`pt-2 border-t ${currentTheme.divider}`}>
+              <button
+                onClick={handleSignOut}
+                className={itemClass(currentTheme.signOutButton)}
+                title="Sign out"
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d={
-                    sidebarOpen
-                      ? "M11 19l-7-7 7-7m8 14l-7-7 7-7"
-                      : "M13 5l7 7-7 7M5 5l7 7-7 7"
-                  }
-                />
-              </svg>
-              {sidebarOpen && <span>Close sidebar</span>}
-            </button>
-          </div>
+                <ArrowRightStartOnRectangleIcon className="w-5 h-5 flex-shrink-0" />
+                {sidebarOpen && <span>Sign out</span>}
+              </button>
+            </div>
+          )}
         </div>
       </aside>
     </>

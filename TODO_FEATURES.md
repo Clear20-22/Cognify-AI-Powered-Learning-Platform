@@ -26,12 +26,13 @@
 - [ ] Search courses by title/code `FR-CRS-07`
 
 ### 3. Assignment Management (new module)
-- [ ] Teacher creates assignment (title, desc, deadline, max marks, files) `FR-ASG-01`
-- [ ] Student sees assignments w/ status Pending/Submitted/Graded `FR-ASG-02`
-- [ ] Student submits text/file (≤ 20 MB) `FR-ASG-03`
-- [ ] Teacher reviews submissions, assigns marks + feedback `FR-ASG-06`
-- [ ] Reject marks < 0 or > max `FR-ASG-07`
-- [ ] Show marks + feedback to student `FR-ASG-08`
+- [x] Teacher creates assignment (title, desc, deadline, max marks, files) `FR-ASG-01`
+- [x] Student sees assignments w/ status Pending/Submitted/Graded `FR-ASG-02` *(all students see all assignments until course enrollment exists)*
+- [x] Student submits text/file (≤ 20 MB) `FR-ASG-03`
+- [x] Late submissions refused unless allowed; resubmit replaces previous `FR-ASG-04`, `FR-ASG-05`
+- [x] Teacher reviews submissions, assigns marks + feedback `FR-ASG-06`
+- [x] Reject marks < 0 or > max `FR-ASG-07`
+- [x] Show marks + feedback to student `FR-ASG-08`
 
 ### 4. Teacher-authored Timed Quizzes
 - [ ] Teacher creates quiz for a course (MCQ, 2–6 options, 1 correct) `FR-QZ-01`
@@ -41,8 +42,8 @@
 - [ ] Topic-wise performance per attempt `FR-QZ-09`
 
 ### 5. Teacher Dashboard
-- [ ] Teacher dashboard: course/assignment/quiz/student mgmt + analytics `FR-TDSH-01`
-- [ ] Show only logged-in teacher's own data `FR-TDSH-03`
+- [x] Teacher dashboard: course/assignment/quiz/student mgmt + analytics `FR-TDSH-01` *(page `/teacher`: assignments, students, analytics, live quiz link; courses & teacher quizzes join when those modules ship)*
+- [x] Show only logged-in teacher's own data `FR-TDSH-03`
 
 ### 6. Deeper Performance Analytics
 - [ ] Topic-wise accuracy (% correct per topic) `FR-ANL-03`
@@ -50,17 +51,18 @@
 - [ ] Teacher: class avg/high/low/#submissions per quiz `FR-ANL-06`
 
 ### 7. README fixes
-- [ ] Update model names: `Llama-3.3-70b` → `openai/gpt-oss-120b`, `gemini-2.0-flash-exp` → `gemini-3.8-flash` (README lines 59, 196)
-- [ ] Add missing components to structure tree: Avatar, History, Layout, Sidebar, StudyPatterns
+- [x] Update model names: `Llama-3.3-70b` → `openai/gpt-oss-120b`, `gemini-2.0-flash-exp` → `gemini-3.8-flash` (README lines 59, 196) *(README now points to `AI_MODEL_*` in config.py)*
+- [x] Add missing components to structure tree: Avatar, History, Layout, Sidebar, StudyPatterns
+- [x] Fix setup docs: `.env.example` and `docker-compose.yml` used `MONGODB_URL` (code reads `MONGODB_URI`); template keys crashed startup; added `.dockerignore` so `.env` is never baked into images
 
 ---
 
 ## 🟡 SHOULD — important, after the core
 
 ### Auth / Admin
-- [ ] Admin: view all users, deactivate/reactivate accounts `FR-AUTH-09` *(backend API done; admin UI pending)*
-- [ ] User: update profile name + change password (with current password) `FR-AUTH-10` *(backend API done; profile UI pending)*
-- [ ] Logout fully clears token + redirects `FR-AUTH-08`
+- [x] Admin: view all users, deactivate/reactivate accounts `FR-AUTH-09` *(Admin page `/admin`, admins only; also change roles)*
+- [x] User: update profile name + change password (with current password) `FR-AUTH-10` *(Profile page `/profile`)*
+- [x] Logout fully clears token + redirects `FR-AUTH-08` *(already worked: `signOut` clears token and user, protected routes redirect; checked in code, not click-tested)*
 
 ### Quiz
 - [ ] Randomize question/option order `FR-QZ-05`
@@ -81,8 +83,9 @@
 - [ ] Revision notes → save into Notes `FR-DOC-08`
 
 ### Notes
-- [ ] Associate note with course/topic + filter `FR-NOTE-02`
-- [ ] Keyword search of notes `FR-NOTE-03`
+- [x] Associate note with course/topic + filter `FR-NOTE-02` *(topic in UI; `course_id` in API, course picker once the course module exists)*
+- [x] Keyword search of notes `FR-NOTE-03`
+- [x] Notes visible only to their owner `FR-NOTE-04` *(was missing: notes endpoints had no authentication)*
 
 ### Student Dashboard
 - [ ] Show enrolled courses, pending assignments, upcoming quizzes `FR-SDSH-01`
@@ -103,13 +106,18 @@
 ## 🟢 COULD — nice to have / advanced
 
 ### Real-Time Live Quiz (WebSockets)
-- [ ] Teacher creates live session + 6-char room code `FR-RT-01`
-- [ ] Students join by room code `FR-RT-02`
-- [ ] Teacher advances questions, pushed < 1s to all `FR-RT-03`
-- [ ] One answer per student per question `FR-RT-04`
-- [ ] Live leaderboard updates < 1s `FR-RT-05`
-- [ ] Reconnect with same room code, keep score `FR-RT-06`
+- [x] Teacher creates live session + 6-char room code `FR-RT-01`
+- [x] Students join by room code `FR-RT-02`
+- [x] Teacher advances questions, pushed < 1s to all `FR-RT-03` (verified locally)
+- [x] One answer per student per question `FR-RT-04`
+- [x] Live leaderboard updates < 1s `FR-RT-05` (verified locally)
+- [x] Reconnect with same room code, keep score `FR-RT-06`
 - [ ] Real-time notifications (new quiz/assignment/marks) `FR-RT-07`
+
+  Masum's authenticated private stream, replay and global notification panel are
+  implemented. Quiz/assignment owners must publish authorized events through
+  `get_live_service(request).notifications.publish(...)` when those modules ship;
+  see `backend/app/realtime/README.md`. Subsecond delivery depends on the deployed network.
 
 ### Other
 - [ ] Export course results as CSV `FR-ANL-08`

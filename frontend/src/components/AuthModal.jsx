@@ -46,16 +46,8 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
         setError("Passwords do not match");
         return false;
       }
-      // Mirrors the backend password policy (FR-AUTH-03)
-      if (
-        formData.password.length < 8 ||
-        !/[A-Z]/.test(formData.password) ||
-        !/[a-z]/.test(formData.password) ||
-        !/\d/.test(formData.password)
-      ) {
-        setError(
-          "Password must be at least 8 characters and include an uppercase letter, a lowercase letter, and a digit"
-        );
+      if (formData.password.length < 6) {
+        setError("Password must be at least 6 characters");
         return false;
       }
     }
@@ -400,6 +392,7 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
                       value={formData.password}
                       onChange={handleInputChange}
                       placeholder="••••••••"
+                      minLength={mode === "signup" ? 6 : undefined}
                       className="w-full pl-12 pr-12 py-3.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent transition-all outline-none"
                     />
                     <button
@@ -414,6 +407,9 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
                       )}
                     </button>
                   </div>
+                  {mode === "signup" && (
+                    <p className="mt-1 text-xs text-gray-500">At least 6 characters.</p>
+                  )}
                 </div>
 
                 {mode === "signup" && (
@@ -429,6 +425,7 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
                         value={formData.confirmPassword}
                         onChange={handleInputChange}
                         placeholder="••••••••"
+                        minLength={6}
                         className="w-full pl-12 pr-12 py-3.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent transition-all outline-none"
                       />
                       <button

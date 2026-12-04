@@ -1,277 +1,100 @@
-import React, { useState, useEffect } from "react";
-import { useAuth, useUserId } from "../hooks/useAuth.jsx";
-import { apiService } from "../services/apiService";
-import Avatar from "./Avatar";
+import React, { useState } from "react";
+import { useAuth } from "../hooks/useAuth.jsx";
 import Sidebar from "./Sidebar";
 import {
   SparklesIcon,
-  ChatBubbleLeftRightIcon,
   DocumentTextIcon,
   AcademicCapIcon,
-  ChartBarIcon,
   ClockIcon,
   BookOpenIcon,
-  ArrowTrendingUpIcon,
-  FireIcon,
   TrophyIcon,
-  CalendarIcon,
   ArrowRightIcon,
   Bars3Icon,
-  XMarkIcon,
   PlusIcon,
+  BuildingLibraryIcon,
+  PresentationChartBarIcon,
+  ShieldCheckIcon,
 } from "@heroicons/react/24/outline";
 
-const ROLE_LABELS = {
-  student: "Student",
-  teacher: "Teacher",
-  admin: "Admin",
-};
+// Defined outside Dashboard so cards keep their identity across re-renders
+// (otherwise the entrance animation replays on every re-render).
+const QuickActionCard = ({
+  icon: Icon,
+  title,
+  description,
+  color,
+  onClick,
+  index = 0,
+}) => (
+  <button
+    onClick={onClick}
+    style={{ animationDelay: `${index * 80}ms` }}
+    className="feature-card-enter group relative overflow-hidden bg-white rounded-3xl p-8 min-h-[230px] text-left border border-gray-100 shadow-lg transition-all duration-500 ease-out hover:-translate-y-2 hover:shadow-2xl hover:border-transparent focus:outline-none focus-visible:ring-4 focus-visible:ring-red-200"
+  >
+    {/* Gradient tint that washes in on hover */}
+    <div
+      className={`absolute inset-0 bg-gradient-to-br ${color} opacity-0 group-hover:opacity-[0.07] transition-opacity duration-500`}
+    />
+    {/* Decorative glowing orb in the corner */}
+    <div
+      className={`absolute -top-12 -right-12 w-40 h-40 rounded-full bg-gradient-to-br ${color} opacity-10 blur-2xl transition-all duration-700 group-hover:opacity-30 group-hover:scale-150`}
+    />
+    {/* Accent bar that grows across the top */}
+    <div
+      className={`absolute top-0 left-0 h-1.5 w-0 bg-gradient-to-r ${color} transition-all duration-500 group-hover:w-full`}
+    />
 
-function Dashboard({ onNavigate }) {
-  const { user, role, signOut } = useAuth();
-  const roleLabel = ROLE_LABELS[role] || ROLE_LABELS.student;
-  const memberSince = user?.createdAt
-    ? new Date(user.createdAt).toLocaleDateString("en-US", {
-        month: "long",
-        year: "numeric",
-      })
-    : "—";
-  const userId = useUserId();
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
-  const [editMode, setEditMode] = useState(false);
-  const [editedUser, setEditedUser] = useState({
-    name: "",
-    email: "",
-  });
-  const [stats, setStats] = useState({
-    totalChats: 0,
-    totalNotes: 0,
-    totalExams: 0,
-    studyStreak: 0,
-    hoursStudied: 0,
-    averageScore: 0,
-  });
-
-  const [recentActivity, setRecentActivity] = useState([]);
-  const [loadingActivity, setLoadingActivity] = useState(true);
-
-  useEffect(() => {
-    // Load stats and activity when component mounts
-    const loadDashboardData = async () => {
-      if (!userId) return;
-
-      try {
-        setLoadingActivity(true);
-
-        // Fetch chats, notes, and exams in parallel
-        const [chatsData, notesData, examsData] = await Promise.all([
-          apiService.getUserChats(userId).catch(() => ({ chats: [] })),
-          apiService.getUserNotes(userId).catch(() => ({ notes: [] })),
-          apiService.getUserExams(userId).catch(() => ({ exams: [] })),
-        ]);
-
-        const chats = chatsData.chats || [];
-        const notes = notesData.notes || [];
-        const exams = examsData.exams || [];
-
-        // Calculate stats
-        const completedExams = exams.filter(
-          (e) => e.status === "completed" || e.score !== undefined
-        );
-        const totalScore = completedExams.reduce(
-          (sum, exam) => sum + (exam.score || 0),
-          0
-        );
-        const avgScore =
-          completedExams.length > 0
-            ? Math.round(totalScore / completedExams.length)
-            : 0;
-
-        setStats({
-          totalChats: chats.length,
-          totalNotes: notes.length,
-          totalExams: exams.length,
-          studyStreak: 7, // TODO: Calculate actual streak
-          hoursStudied:
-            Math.round((chats.length * 0.5 + exams.length * 0.75) * 10) / 10,
-          averageScore: avgScore,
-        });
-
-        // Build recent activity from chats, notes, and exams
-        const activities = [];
-
-        // Add recent chats
-        chats.slice(0, 3).forEach((chat) => {
-          activities.push({
-            id: `chat_${chat.id || chat.chat_id}`,
-            type: "chat",
-            title: chat.topic || "Conversation",
-            time: formatTimeAgo(chat.created_at),
-            icon: ChatBubbleLeftRightIcon,
-            color: "from-blue-500 to-blue-600",
-            timestamp: new Date(chat.created_at).getTime(),
-          });
-        });
-
-        // Add recent exams
-        exams.slice(0, 2).forEach((exam) => {
-          activities.push({
-            id: `exam_${exam.id || exam.exam_id}`,
-            type: "exam",
-            title: exam.title || exam.topic || "Assessment",
-            time: formatTimeAgo(exam.created_at),
-            score: exam.score,
-            icon: AcademicCapIcon,
-            color: "from-green-500 to-green-600",
-            timestamp: new Date(exam.created_at).getTime(),
-          });
-        });
-
-        // Add recent notes
-        notes.slice(0, 2).forEach((note) => {
-          activities.push({
-            id: `note_${note.id || note.note_id}`,
-            type: "note",
-            title: note.content
-              ? note.content.substring(0, 50) +
-                (note.content.length > 50 ? "..." : "")
-              : "Note",
-            time: formatTimeAgo(note.created_at),
-            icon: DocumentTextIcon,
-            color: "from-purple-500 to-purple-600",
-            timestamp: new Date(note.created_at).getTime(),
-          });
-        });
-
-        // Sort by most recent and take top 5
-        activities.sort((a, b) => b.timestamp - a.timestamp);
-        setRecentActivity(activities.slice(0, 5));
-      } catch (error) {
-        console.error("Failed to load dashboard data:", error);
-      } finally {
-        setLoadingActivity(false);
-      }
-    };
-
-    if (user && userId) {
-      loadDashboardData();
-      setEditedUser({
-        name: user.name || "",
-        email: user.email || "",
-      });
-    }
-  }, [user, userId]);
-
-  const formatTimeAgo = (dateString) => {
-    try {
-      const date = new Date(dateString);
-      const now = new Date();
-      const diffMs = now - date;
-      const diffMins = Math.floor(diffMs / 60000);
-      const diffHours = Math.floor(diffMs / 3600000);
-      const diffDays = Math.floor(diffMs / 86400000);
-
-      if (diffMins < 1) return "Just now";
-      if (diffMins < 60)
-        return `${diffMins} minute${diffMins > 1 ? "s" : ""} ago`;
-      if (diffHours < 24)
-        return `${diffHours} hour${diffHours > 1 ? "s" : ""} ago`;
-      if (diffDays < 7) return `${diffDays} day${diffDays > 1 ? "s" : ""} ago`;
-      return date.toLocaleDateString();
-    } catch {
-      return dateString;
-    }
-  };
-
-  const handleSignOut = async () => {
-    await signOut();
-    if (onNavigate) {
-      onNavigate("landing");
-    }
-  };
-
-  const handleSaveProfile = () => {
-    // TODO: Call API to update user profile
-    console.log("Saving profile:", editedUser);
-    setEditMode(false);
-    // Show success message
-    alert("Profile updated successfully!");
-  };
-
-  const StatCard = ({ icon: Icon, label, value, color, trend }) => (
-    <div className="bg-white rounded-2xl p-6 shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 border border-gray-100">
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-gray-600 text-sm font-medium mb-1">{label}</p>
-          <p className="text-3xl font-bold text-gray-800">{value}</p>
-          {trend && (
-            <div className="flex items-center mt-2 text-green-600 text-sm">
-              <ArrowTrendingUpIcon className="w-4 h-4 mr-1" />
-              <span>{trend}% from last week</span>
-            </div>
-          )}
-        </div>
+    <div className="relative flex h-full flex-col">
+      <div className="relative mb-6 w-16 h-16">
+        {/* Soft pulse ring behind the icon */}
+        <span
+          className={`absolute inset-0 rounded-2xl bg-gradient-to-br ${color} opacity-0 group-hover:opacity-40 group-hover:animate-ping`}
+        />
         <div
-          className={`w-12 h-12 bg-gradient-to-br ${color} rounded-xl flex items-center justify-center shadow-lg`}
+          className={`relative w-16 h-16 bg-gradient-to-br ${color} rounded-2xl flex items-center justify-center shadow-lg transition-transform duration-500 group-hover:scale-110 group-hover:-rotate-6`}
         >
-          <Icon className="w-6 h-6 text-white" />
+          <Icon className="w-8 h-8 text-white" />
         </div>
+      </div>
+      <h3 className="text-xl font-bold text-gray-800 mb-2 transition-colors group-hover:text-gray-900">
+        {title}
+      </h3>
+      <p className="text-gray-600 text-sm leading-relaxed mb-6">
+        {description}
+      </p>
+      <div className="mt-auto flex items-center text-red-600 font-semibold text-sm">
+        <span className="transition-all duration-300 group-hover:tracking-wide">
+          Let's go
+        </span>
+        <ArrowRightIcon className="w-4 h-4 ml-2 transition-transform duration-300 group-hover:translate-x-2" />
       </div>
     </div>
-  );
+  </button>
+);
 
-  const QuickActionCard = ({
-    icon: Icon,
-    title,
-    description,
-    color,
-    onClick,
-  }) => (
-    <button
-      onClick={onClick}
-      className="bg-white rounded-2xl p-6 shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 border border-gray-100 text-left min-w-[280px] flex-shrink-0 group"
-    >
-      <div
-        className={`w-14 h-14 bg-gradient-to-br ${color} rounded-xl flex items-center justify-center mb-4 shadow-lg group-hover:scale-110 transition-transform`}
-      >
-        <Icon className="w-7 h-7 text-white" />
-      </div>
-      <h3 className="text-lg font-bold text-gray-800 mb-2">{title}</h3>
-      <p className="text-gray-600 text-sm mb-3">{description}</p>
-      <div className="flex items-center text-red-600 font-semibold text-sm">
-        <span>Get Started</span>
-        <ArrowRightIcon className="w-4 h-4 ml-2 group-hover:translate-x-1 transition-transform" />
-      </div>
-    </button>
-  );
+function Dashboard({ onNavigate }) {
+  const { user, hasRole, isDemo } = useAuth();
+  const [sidebarOpen, setSidebarOpen] = useState(true);
 
-  const ActivityItem = ({ activity }) => {
-    const Icon = activity.icon;
-    return (
-      <div className="flex items-center space-x-4 p-4 hover:bg-gray-50 rounded-xl transition-colors cursor-pointer">
-        <div
-          className={`w-10 h-10 bg-gradient-to-br ${activity.color} rounded-lg flex items-center justify-center flex-shrink-0`}
-        >
-          <Icon className="w-5 h-5 text-white" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold text-gray-800 truncate">
-            {activity.title}
-          </p>
-          <p className="text-xs text-gray-500">{activity.time}</p>
-        </div>
-        {activity.score && (
-          <div className="flex-shrink-0">
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-800">
-              {activity.score}%
-            </span>
-          </div>
-        )}
-      </div>
-    );
-  };
+  // Quick actions mirror the sidebar pages (except Dashboard, Profile, Sign out),
+  // with the same role rules as Sidebar.jsx.
+  const quickActions = [
+    { id: "chat", icon: PlusIcon, title: "Start New Chat", description: "Begin a new learning conversation with AI", color: "from-red-500 to-red-600" },
+    { id: "notes", icon: DocumentTextIcon, title: "Review Notes", description: "Access your saved study materials", color: "from-blue-500 to-blue-600" },
+    { id: "documents", icon: BookOpenIcon, title: "Upload Documents", description: "Upload PDFs and presentations to study", color: "from-purple-500 to-purple-600" },
+    { id: "practicetest", icon: AcademicCapIcon, title: "Take Practice Test", description: "Test your knowledge with AI-generated exams", color: "from-green-500 to-green-600" },
+    { id: "performance", icon: TrophyIcon, title: "Track Performance", description: "View detailed analytics and progress", color: "from-yellow-500 to-orange-600" },
+    { id: "history", icon: ClockIcon, title: "View History", description: "Review your past chats and exam results", color: "from-gray-500 to-gray-700" },
+  ];
+  if (!isDemo) {
+    quickActions.push({ id: "classrooms", icon: BuildingLibraryIcon, title: "Classrooms", description: "Join classes, see assignments and live quizzes", color: "from-teal-500 to-teal-600" });
+  }
+  if (!isDemo && hasRole("teacher", "admin")) {
+    quickActions.push({ id: "teacher", icon: PresentationChartBarIcon, title: "Teacher Dashboard", description: "Track submissions and student progress", color: "from-indigo-500 to-indigo-600" });
+  }
+  if (hasRole("admin")) {
+    quickActions.push({ id: "admin", icon: ShieldCheckIcon, title: "Admin", description: "Manage users, roles and account status", color: "from-pink-500 to-rose-600" });
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-red-50 via-white to-gray-50">
@@ -300,379 +123,9 @@ function Dashboard({ onNavigate }) {
               )}
             </div>
 
-            {/* Right - User Menu */}
-            <div className="flex items-center space-x-4">
-              <div className="relative">
-                <button
-                  onClick={() => setUserMenuOpen(!userMenuOpen)}
-                  className="flex items-center space-x-3 hover:bg-gray-50 rounded-xl p-2 transition-colors"
-                >
-                  <Avatar
-                    src={null}
-                    alt={user?.name || "User"}
-                    size="w-10 h-10"
-                    fallbackText={(user?.name ||
-                      user?.email?.split("@")[0] ||
-                      "U")[0].toUpperCase()}
-                  />
-                  <div className="hidden sm:block text-left">
-                    <p className="text-sm font-semibold text-gray-800">
-                      {user?.name || user?.email?.split("@")[0]}
-                    </p>
-                    <p className="text-xs text-gray-500">{roleLabel}</p>
-                  </div>
-                </button>
-
-                {/* User Dropdown Menu */}
-                {userMenuOpen && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-40"
-                      onClick={() => setUserMenuOpen(false)}
-                    ></div>
-                    <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl shadow-2xl border border-gray-200 z-50 overflow-hidden max-h-[80vh] overflow-y-auto">
-                      {/* User Info Header */}
-                      <div className="bg-gradient-to-r from-red-600 to-red-800 p-6 text-white">
-                        <div className="flex items-center space-x-4">
-                          <Avatar
-                            src={null}
-                            alt={user?.name || "User"}
-                            size="w-16 h-16"
-                            fallbackText={(user?.name ||
-                              user?.email?.split("@")[0] ||
-                              "U")[0].toUpperCase()}
-                          />
-                          <div>
-                            <h3 className="font-bold text-lg">
-                              {user?.name || "Student"}
-                            </h3>
-                            <p className="text-red-100 text-sm">
-                              {user?.email}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* User Stats */}
-                      <div className="p-4 bg-gray-50 border-b border-gray-200">
-                        <div className="grid grid-cols-3 gap-3 text-center">
-                          <div>
-                            <p className="text-2xl font-bold text-gray-800">
-                              {stats.studyStreak}
-                            </p>
-                            <p className="text-xs text-gray-600">Day Streak</p>
-                          </div>
-                          <div>
-                            <p className="text-2xl font-bold text-gray-800">
-                              {stats.totalChats}
-                            </p>
-                            <p className="text-xs text-gray-600">Chats</p>
-                          </div>
-                          <div>
-                            <p className="text-2xl font-bold text-gray-800">
-                              {stats.averageScore}%
-                            </p>
-                            <p className="text-xs text-gray-600">Avg Score</p>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* User Details */}
-                      <div className="p-4 space-y-3">
-                        <div className="flex items-center space-x-3 text-sm">
-                          <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center">
-                            <span className="text-blue-600">📧</span>
-                          </div>
-                          <div className="flex-1">
-                            <p className="text-xs text-gray-500">Email</p>
-                            <p className="font-medium text-gray-800 truncate">
-                              {user?.email}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center space-x-3 text-sm">
-                          <div className="w-8 h-8 bg-purple-100 rounded-lg flex items-center justify-center">
-                            <span className="text-purple-600">👤</span>
-                          </div>
-                          <div className="flex-1">
-                            <p className="text-xs text-gray-500">Role</p>
-                            <p className="font-medium text-gray-800">{roleLabel}</p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center space-x-3 text-sm">
-                          <div className="w-8 h-8 bg-green-100 rounded-lg flex items-center justify-center">
-                            <span className="text-green-600">📅</span>
-                          </div>
-                          <div className="flex-1">
-                            <p className="text-xs text-gray-500">
-                              Member Since
-                            </p>
-                            <p className="font-medium text-gray-800">
-                              {memberSince}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center space-x-3 text-sm">
-                          <div className="w-8 h-8 bg-orange-100 rounded-lg flex items-center justify-center">
-                            <span className="text-orange-600">⏱️</span>
-                          </div>
-                          <div className="flex-1">
-                            <p className="text-xs text-gray-500">Study Time</p>
-                            <p className="font-medium text-gray-800">
-                              {stats.hoursStudied} hours
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Actions */}
-                      <div className="p-4 bg-gray-50 border-t border-gray-200 space-y-2">
-                        <button
-                          onClick={() => {
-                            setUserMenuOpen(false);
-                            setShowSettings(true);
-                          }}
-                          className="w-full px-4 py-2 text-sm text-gray-700 hover:bg-white rounded-lg transition-colors text-left flex items-center space-x-2"
-                        >
-                          <span>⚙️</span>
-                          <span>View Details</span>
-                        </button>
-                        <button
-                          onClick={() => {
-                            setUserMenuOpen(false);
-                            handleSignOut();
-                          }}
-                          className="w-full px-4 py-2 text-sm text-red-600 hover:bg-red-50 rounded-lg transition-colors text-left flex items-center space-x-2 font-medium"
-                        >
-                          <span>🚪</span>
-                          <span>Sign Out</span>
-                        </button>
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
           </div>
         </div>
       </nav>
-
-      {/* Account Settings Modal */}
-      {showSettings && (
-        <div
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
-          onClick={() => {
-            setShowSettings(false);
-            setEditMode(false);
-          }}
-        >
-          <div
-            className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="bg-gradient-to-r from-red-600 to-red-800 p-6 text-white">
-              <div className="flex items-center justify-between">
-                <h2 className="text-2xl font-bold">Account Settings</h2>
-                <button
-                  onClick={() => {
-                    setShowSettings(false);
-                    setEditMode(false);
-                  }}
-                  className="p-2 hover:bg-white/20 rounded-lg transition-colors"
-                >
-                  <XMarkIcon className="w-6 h-6" />
-                </button>
-              </div>
-            </div>
-
-            {/* Content */}
-            <div className="p-8 space-y-6 overflow-y-auto">
-              {/* Profile Picture Section */}
-              <div className="flex items-center space-x-6 pb-6 border-b border-gray-200">
-                <Avatar
-                  src={null}
-                  alt={user?.name || "User"}
-                  size="w-24 h-24"
-                  fallbackText={(user?.name ||
-                    user?.email?.split("@")[0] ||
-                    "U")[0].toUpperCase()}
-                />
-                <div className="flex-1">
-                  <h3 className="text-lg font-bold text-gray-800 mb-1">
-                    Profile Picture
-                  </h3>
-                  <p className="text-sm text-gray-600 mb-3">
-                    Update your avatar to personalize your account
-                  </p>
-                  <button className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-medium transition-colors">
-                    Change Avatar
-                  </button>
-                </div>
-              </div>
-
-              {/* Personal Information */}
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-lg font-bold text-gray-800">
-                    Personal Information
-                  </h3>
-                  {!editMode ? (
-                    <button
-                      onClick={() => setEditMode(true)}
-                      className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium transition-colors"
-                    >
-                      Edit Profile
-                    </button>
-                  ) : (
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => {
-                          setEditMode(false);
-                          setEditedUser({
-                            name: user?.name || "",
-                            email: user?.email || "",
-                          });
-                        }}
-                        className="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-lg text-sm font-medium transition-colors"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        onClick={handleSaveProfile}
-                        className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-medium transition-colors"
-                      >
-                        Save Changes
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Full Name */}
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    Full Name
-                  </label>
-                  {editMode ? (
-                    <input
-                      type="text"
-                      value={editedUser.name}
-                      onChange={(e) =>
-                        setEditedUser({ ...editedUser, name: e.target.value })
-                      }
-                      className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent transition-all outline-none"
-                      placeholder="Enter your full name"
-                    />
-                  ) : (
-                    <div className="px-4 py-3 bg-gray-50 rounded-xl text-gray-800">
-                      {user?.name || "Not set"}
-                    </div>
-                  )}
-                </div>
-
-                {/* Email */}
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    Email Address
-                  </label>
-                  {editMode ? (
-                    <input
-                      type="email"
-                      value={editedUser.email}
-                      onChange={(e) =>
-                        setEditedUser({ ...editedUser, email: e.target.value })
-                      }
-                      className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent transition-all outline-none"
-                      placeholder="Enter your email"
-                    />
-                  ) : (
-                    <div className="px-4 py-3 bg-gray-50 rounded-xl text-gray-800">
-                      {user?.email || "Not set"}
-                    </div>
-                  )}
-                </div>
-
-                {/* Role */}
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    Account Type
-                  </label>
-                  <div className="px-4 py-3 bg-gray-50 rounded-xl text-gray-800">
-                    {roleLabel} Account
-                  </div>
-                </div>
-
-                {/* Member Since */}
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    Member Since
-                  </label>
-                  <div className="px-4 py-3 bg-gray-50 rounded-xl text-gray-800">
-                    {memberSince}
-                  </div>
-                </div>
-              </div>
-
-              {/* Stats Section */}
-              <div className="pt-6 border-t border-gray-200">
-                <h3 className="text-lg font-bold text-gray-800 mb-4">
-                  Your Statistics
-                </h3>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <div className="bg-gradient-to-br from-blue-50 to-blue-100 p-4 rounded-xl">
-                    <p className="text-2xl font-bold text-blue-700">
-                      {stats.studyStreak}
-                    </p>
-                    <p className="text-xs text-blue-600 font-medium">
-                      Day Streak
-                    </p>
-                  </div>
-                  <div className="bg-gradient-to-br from-green-50 to-green-100 p-4 rounded-xl">
-                    <p className="text-2xl font-bold text-green-700">
-                      {stats.totalChats}
-                    </p>
-                    <p className="text-xs text-green-600 font-medium">
-                      Total Chats
-                    </p>
-                  </div>
-                  <div className="bg-gradient-to-br from-purple-50 to-purple-100 p-4 rounded-xl">
-                    <p className="text-2xl font-bold text-purple-700">
-                      {stats.totalNotes}
-                    </p>
-                    <p className="text-xs text-purple-600 font-medium">
-                      Saved Notes
-                    </p>
-                  </div>
-                  <div className="bg-gradient-to-br from-orange-50 to-orange-100 p-4 rounded-xl">
-                    <p className="text-2xl font-bold text-orange-700">
-                      {stats.hoursStudied}h
-                    </p>
-                    <p className="text-xs text-orange-600 font-medium">
-                      Study Time
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Danger Zone */}
-              <div className="pt-6 border-t border-gray-200">
-                <h3 className="text-lg font-bold text-red-600 mb-2">
-                  Danger Zone
-                </h3>
-                <p className="text-sm text-gray-600 mb-4">
-                  Permanently delete your account and all associated data
-                </p>
-                <button className="px-4 py-2 bg-red-100 hover:bg-red-200 text-red-700 rounded-lg text-sm font-medium transition-colors">
-                  Delete Account
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Sidebar */}
       <Sidebar
@@ -703,203 +156,28 @@ function Dashboard({ onNavigate }) {
             </p>
           </div>
 
-          {/* Stats Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-            <StatCard
-              icon={FireIcon}
-              label="Study Streak"
-              value={`${stats.studyStreak} days`}
-              color="from-orange-500 to-red-500"
-              trend={12}
-            />
-            <StatCard
-              icon={ClockIcon}
-              label="Hours Studied"
-              value={stats.hoursStudied}
-              color="from-blue-500 to-blue-600"
-              trend={8}
-            />
-            <StatCard
-              icon={TrophyIcon}
-              label="Average Score"
-              value={`${stats.averageScore}%`}
-              color="from-yellow-500 to-yellow-600"
-              trend={5}
-            />
-            <StatCard
-              icon={ChatBubbleLeftRightIcon}
-              label="Total Chats"
-              value={stats.totalChats}
-              color="from-purple-500 to-purple-600"
-            />
-          </div>
-
           {/* Quick Actions */}
           <div className="mb-8">
-            <h2 className="text-2xl font-bold text-gray-800 mb-6">
-              Quick Actions
-            </h2>
-            <div className="flex gap-6 overflow-x-auto pb-4 scrollbar-hide">
-              <QuickActionCard
-                icon={PlusIcon}
-                title="Start New Chat"
-                description="Begin a new learning conversation with AI"
-                color="from-red-500 to-red-600"
-                onClick={() => onNavigate && onNavigate("chat")}
-              />
-              <QuickActionCard
-                icon={BookOpenIcon}
-                title="Review Notes"
-                description="Access your saved study materials"
-                color="from-blue-500 to-blue-600"
-                onClick={() => onNavigate && onNavigate("notes")}
-              />
-              <QuickActionCard
-                icon={DocumentTextIcon}
-                title="Upload Documents"
-                description="Upload PDFs and presentations to study"
-                color="from-purple-500 to-purple-600"
-                onClick={() => onNavigate && onNavigate("documents")}
-              />
-              <QuickActionCard
-                icon={AcademicCapIcon}
-                title="Take Practice Test"
-                description="Test your knowledge with AI-generated exams"
-                color="from-green-500 to-green-600"
-                onClick={() => onNavigate && onNavigate("practicetest")}
-              />
-              <QuickActionCard
-                icon={ChartBarIcon}
-                title="Track Performance"
-                description="View detailed analytics and progress"
-                color="from-yellow-500 to-orange-600"
-                onClick={() => onNavigate && onNavigate("performance")}
-              />
+            <div className="mb-6">
+              <h2 className="text-2xl font-bold text-gray-800">
+                Where to next? ✨
+              </h2>
+              <p className="text-gray-500 mt-1">
+                Pick up where you left off, or explore something new.
+              </p>
             </div>
-          </div>
-
-          {/* Two Column Layout */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            {/* Recent Activity */}
-            <div className="lg:col-span-2">
-              <div className="bg-white rounded-2xl p-6 shadow-lg border border-gray-100">
-                <div className="flex items-center justify-between mb-6">
-                  <h2 className="text-xl font-bold text-gray-800">
-                    Recent Activity
-                  </h2>
-                  <button
-                    onClick={() => onNavigate && onNavigate("history")}
-                    className="text-sm text-red-600 hover:text-red-700 font-semibold"
-                  >
-                    View All
-                  </button>
-                </div>
-                {loadingActivity ? (
-                  <div className="flex items-center justify-center py-8">
-                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-red-600"></div>
-                  </div>
-                ) : recentActivity.length === 0 ? (
-                  <div className="text-center py-12">
-                    <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                      <ClockIcon className="w-8 h-8 text-gray-400" />
-                    </div>
-                    <p className="text-gray-600 mb-2">No recent activity yet</p>
-                    <p className="text-sm text-gray-500">
-                      Start a chat or take an exam to see your activity here
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {recentActivity.map((activity) => (
-                      <ActivityItem key={activity.id} activity={activity} />
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Study Progress & Tips */}
-            <div className="space-y-6">
-              {/* Weekly Progress */}
-              <div className="bg-gradient-to-br from-red-600 to-red-800 rounded-2xl p-6 shadow-lg text-white">
-                <div className="flex items-center space-x-3 mb-4">
-                  <CalendarIcon className="w-6 h-6" />
-                  <h3 className="text-lg font-bold">This Week</h3>
-                </div>
-                <div className="space-y-4">
-                  <div>
-                    <div className="flex justify-between text-sm mb-2">
-                      <span>Study Goal</span>
-                      <span className="font-semibold">15h / 20h</span>
-                    </div>
-                    <div className="w-full bg-red-900/50 rounded-full h-3">
-                      <div
-                        className="bg-white h-3 rounded-full"
-                        style={{ width: "75%" }}
-                      ></div>
-                    </div>
-                  </div>
-                  <div className="pt-4 border-t border-red-500/30">
-                    <p className="text-red-100 text-sm">
-                      🎯 You're doing great! Keep up the momentum to reach your
-                      weekly goal.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Study Tip */}
-              <div className="bg-white rounded-2xl p-6 shadow-lg border border-gray-100">
-                <div className="flex items-center space-x-3 mb-4">
-                  <div className="w-10 h-10 bg-gradient-to-br from-yellow-400 to-orange-500 rounded-lg flex items-center justify-center">
-                    <SparklesIcon className="w-5 h-5 text-white" />
-                  </div>
-                  <h3 className="text-lg font-bold text-gray-800">Study Tip</h3>
-                </div>
-                <p className="text-gray-600 text-sm leading-relaxed">
-                  💡 Take regular breaks using the Pomodoro technique: 25
-                  minutes of focused study followed by a 5-minute break helps
-                  improve retention and prevents burnout.
-                </p>
-              </div>
-
-              {/* Achievements */}
-              <div className="bg-white rounded-2xl p-6 shadow-lg border border-gray-100">
-                <div className="flex items-center space-x-3 mb-4">
-                  <TrophyIcon className="w-6 h-6 text-yellow-500" />
-                  <h3 className="text-lg font-bold text-gray-800">
-                    Achievements
-                  </h3>
-                </div>
-                <div className="space-y-3">
-                  <div className="flex items-center space-x-3">
-                    <div className="w-12 h-12 bg-gradient-to-br from-yellow-400 to-orange-500 rounded-lg flex items-center justify-center">
-                      <span className="text-2xl">🔥</span>
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-gray-800">
-                        7-Day Streak
-                      </p>
-                      <p className="text-xs text-gray-500">
-                        Keep learning daily!
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center space-x-3">
-                    <div className="w-12 h-12 bg-gradient-to-br from-blue-400 to-blue-600 rounded-lg flex items-center justify-center">
-                      <span className="text-2xl">📚</span>
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-gray-800">
-                        Knowledge Seeker
-                      </p>
-                      <p className="text-xs text-gray-500">
-                        10+ study sessions
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {quickActions.map((action, index) => (
+                <QuickActionCard
+                  key={action.id}
+                  index={index}
+                  icon={action.icon}
+                  title={action.title}
+                  description={action.description}
+                  color={action.color}
+                  onClick={() => onNavigate && onNavigate(action.id)}
+                />
+              ))}
             </div>
           </div>
         </div>

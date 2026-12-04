@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useParams } from "react-router-dom";
 import ChatIcon from "../assets/chat.svg";
 import { apiService } from "../services/apiService";
 import { useUserId, useAuth } from "../hooks/useAuth.jsx";
+import { useUnreadBadges } from "../hooks/useUnreadBadges.jsx";
 import Avatar from "./Avatar";
 
 // Helper function to parse and format AI-generated content
@@ -181,6 +182,25 @@ function ChatPage({ onNavigate }) {
   // Get real user ID
   const userId = useUserId();
   const { user, signOut } = useAuth();
+  const { addUnreadChatReply, markChatSeen } = useUnreadBadges();
+
+  // A reply that arrives after the user left this page shows as an unread
+  // badge on "Chat" in the sidebar until that chat is opened again.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const noteReplyIfAway = (chatIdForReply) => {
+    if (!mountedRef.current) addUnreadChatReply(chatIdForReply);
+  };
+
+  // Opening a chat marks its replies as seen.
+  useEffect(() => {
+    if (chatId) markChatSeen(chatId);
+  }, [chatId, markChatSeen]);
 
   // Load chat history when component mounts
   useEffect(() => {
@@ -453,9 +473,8 @@ function ChatPage({ onNavigate }) {
     loadChatFromUrl();
   }, [chatId, userId]);
 
-  // Load initial content when component mounts
-  useEffect(() => {
-    const loadChatExams = async () => {
+  // Load the current chat's exams; also used by the Refresh button
+  const loadChatExams = useCallback(async () => {
       try {
         setExamLoading(true);
 
@@ -482,10 +501,12 @@ function ChatPage({ onNavigate }) {
       } finally {
         setExamLoading(false);
       }
-    };
+  }, [currentChat]);
 
+  // Load initial content when component mounts
+  useEffect(() => {
     loadChatExams();
-  }, [userId, currentChat]);
+  }, [userId, loadChatExams]);
 
   // Create a demo exam for demonstration
   const createDemoExam = async () => {
@@ -604,6 +625,7 @@ function ChatPage({ onNavigate }) {
       };
 
       setMessages((prev) => [...prev, aiMessage]);
+      noteReplyIfAway(result.chat_id || currentChat?.chat_id);
     } catch (error) {
       console.error("Failed to get AI response:", error);
 
@@ -724,6 +746,7 @@ function ChatPage({ onNavigate }) {
       };
 
       setMessages((prev) => [...prev, aiMessage]);
+      noteReplyIfAway(result.chat_id || currentChat?.chat_id);
     } catch (error) {
       console.error("Failed to get AI response:", error);
     } finally {
@@ -917,6 +940,47 @@ function ChatPage({ onNavigate }) {
       >
         {/* Sidebar Header */}
         <div className="p-2 space-y-2 flex-shrink-0">
+          {/* Identity: avatar + name + handle (same as the shared Sidebar) */}
+          <div
+            className={`flex items-center pb-3 border-b border-red-700 ${
+              sidebarOpen ? "justify-between pl-2 pt-2" : "flex-col-reverse gap-2 pt-1"
+            }`}
+          >
+            {user && (
+              <div className={`flex items-center min-w-0 ${sidebarOpen ? "space-x-3" : ""}`}>
+                <Avatar
+                  src={null}
+                  alt={`${user.name || user.email?.split("@")[0] || "User"}'s avatar`}
+                  size={sidebarOpen ? "w-10 h-10" : "w-8 h-8"}
+                  fallbackText={(user.name || user.email?.split("@")[0] || "U")[0].toUpperCase()}
+                  className="flex-shrink-0"
+                />
+                {sidebarOpen && (
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-white truncate">
+                      {user.name || user.email?.split("@")[0]}
+                    </p>
+                    {user.email && (
+                      <p className="text-xs text-red-200 truncate">
+                        {user.email.split("@")[0]}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            <button
+              onClick={() => setSidebarOpen(!sidebarOpen)}
+              className="p-2 text-red-100 hover:bg-red-800 rounded-lg transition-colors"
+              title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+              aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3.5" y="5" width="17" height="14" rx="1.5" strokeWidth="1.8" />
+                <path d="M9 5v14" strokeWidth="1.8" />
+              </svg>
+            </button>
+          </div>
           <button
             onClick={handleNewChat}
             className={`flex items-center w-full p-3 border border-red-700 hover:bg-red-800 rounded-lg transition-colors ${
@@ -1102,59 +1166,30 @@ function ChatPage({ onNavigate }) {
             )}
           </button>
 
-          {/* Toggle Sidebar */}
-          <button
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-            className={`flex items-center w-full p-3 hover:bg-red-800 rounded-lg transition-colors ${
-              sidebarOpen ? "justify-start" : "justify-center"
-            }`}
-            title={sidebarOpen ? "Close sidebar" : "Open sidebar"}
-          >
-            <svg
-              className="w-5 h-5 text-red-300 flex-shrink-0"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d={
-                  sidebarOpen
-                    ? "M11 19l-7-7 7-7m8 14l-7-7 7-7"
-                    : "M13 5l7 7-7 7M5 5l7 7-7 7"
-                }
-              />
-            </svg>
-            {sidebarOpen && (
-              <span className="text-sm text-red-100 ml-3">
-                Close sidebar
-              </span>
-            )}
-          </button>
-
-          {/* User Profile */}
+          {/* Sign Out (always last) */}
           {user && (
-            <button className={`flex items-center w-full p-3 hover:bg-red-800 rounded-lg overflow-hidden transition-colors ${
-              sidebarOpen ? "justify-start" : "justify-center"
-            }`}>
-              <Avatar
-                src={null}
-                alt={`${
-                  user.name || user.email?.split("@")[0] || "User"
-                }'s avatar`}
-                size="w-7 h-7"
-                fallbackText={(user.name ||
-                  user.email?.split("@")[0] ||
-                  "U")[0].toUpperCase()}
-              />
+            <button
+              onClick={handleSignOut}
+              className={`flex items-center w-full p-3 hover:bg-red-800 rounded-lg transition-colors ${
+                sidebarOpen ? "justify-start" : "justify-center"
+              }`}
+              title="Sign out"
+            >
+              <svg
+                className="w-5 h-5 text-red-300 flex-shrink-0"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"
+                />
+              </svg>
               {sidebarOpen && (
-                <div className="ml-3 min-w-0">
-                  <p className="text-sm font-medium text-white truncate">
-                    {user.name || user.email?.split("@")[0]}
-                  </p>
-                </div>
+                <span className="text-sm text-red-100 ml-3">Sign out</span>
               )}
             </button>
           )}
@@ -1175,13 +1210,15 @@ function ChatPage({ onNavigate }) {
       >
         {/* Chat Header */}
         <div className="px-6 py-4 bg-white border-b border-gray-200">
-          <div className="flex items-center justify-center gap-3">
-            <div className="w-8 h-8 bg-gradient-to-r from-red-600 to-red-700 rounded-full flex items-center justify-center shadow-md">
-              <span className="text-white text-xs font-bold">AI</span>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3 flex-1 justify-center">
+              <div className="w-8 h-8 bg-gradient-to-r from-red-600 to-red-700 rounded-full flex items-center justify-center shadow-md">
+                <span className="text-white text-xs font-bold">AI</span>
+              </div>
+              <h2 className="text-lg font-semibold text-gray-900">
+                AI Learning Assistant
+              </h2>
             </div>
-            <h2 className="text-lg font-semibold text-gray-900">
-              AI Learning Assistant
-            </h2>
           </div>
         </div>
 
