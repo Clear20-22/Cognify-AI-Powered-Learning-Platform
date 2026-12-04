@@ -17,6 +17,7 @@ class InMemoryDataStore(IDataStore):
         self.exams: Dict[str, Dict[str, Any]] = {}
         self.notes: Dict[str, Dict[str, Any]] = {}
         self.courses: Dict[str, Dict[str, Any]] = {}
+        self.course_material_files: Dict[str, bytes] = {}
     
     # User methods
     async def add_user(self, user_id: str, user_data: Dict[str, Any]) -> Dict[str, Any]:
@@ -78,6 +79,18 @@ class InMemoryDataStore(IDataStore):
             del self.courses[course_id]
             return True
         return False
+
+    async def store_course_material_file(
+        self, material_id: str, filename: str, content_type: str, content: bytes
+    ) -> str:
+        self.course_material_files[material_id] = content
+        return material_id
+
+    async def get_course_material_file(self, file_id: str) -> Optional[bytes]:
+        return self.course_material_files.get(file_id)
+
+    async def delete_course_material_file(self, file_id: str) -> bool:
+        return self.course_material_files.pop(file_id, None) is not None
 
     # Chat methods
     async def add_chat(self, chat_id: str, chat_data: Dict[str, Any]) -> Dict[str, Any]:

@@ -2,9 +2,13 @@ import io
 import uuid
 from datetime import datetime
 from typing import Optional
+from zipfile import BadZipFile
 
 import pdfplumber
+from pdfminer.pdfdocument import PDFPasswordIncorrect
 from pptx import Presentation
+from pptx.exc import PackageNotFoundError
+from pdfplumber.utils.exceptions import PdfminerException
 
 from app.db.base import IDataStore
 
@@ -49,6 +53,13 @@ class CourseService:
         return await self.data_store.update_course(course_id, updates)
 
     async def delete_course(self, course_id: str):
+        course = await self.data_store.get_course(course_id)
+        if not course:
+            return False
+        for material in course.get("materials", []):
+            storage_id = material.get("storage_id")
+            if storage_id:
+                await self.data_store.delete_course_material_file(storage_id)
         return await self.data_store.delete_course(course_id)
 
     async def enroll(self, course_id: str, student_id: str):
@@ -87,7 +98,7 @@ class CourseService:
     async def remove_student(self, course_id: str, student_id: str):
         return await self.unenroll(course_id, student_id)
 
-    async def add_material(self, course_id: str, owner_id: str, filename: str, content_type: str, content: bytes):
+    async def add_material(self, course_id: str, owner_id: str, filename: str, content: bytes):
         course = await self.data_store.get_course(course_id)
         if not course:
             return None
@@ -95,37 +106,79 @@ class CourseService:
         text = ""
         lower_name = filename.lower()
         if lower_name.endswith(".pdf"):
-            with pdfplumber.open(io.BytesIO(content)) as pdf:
-                text = "\n".join(page.extract_text() or "" for page in pdf.pages)
+            try:
+                with pdfplumber.open(io.BytesIO(content)) as pdf:
+                    text = "\n".join(page.extract_text() or "" for page in pdf.pages)
+            except (PdfminerException, PDFPasswordIncorrect, ValueError, OSError) as exc:
+                raise ValueError("Invalid or corrupted PDF file") from exc
         elif lower_name.endswith(".pptx"):
-            presentation = Presentation(io.BytesIO(content))
-            for slide in presentation.slides:
-                for shape in slide.shapes:
-                    if hasattr(shape, "text"):
-                        text += shape.text + "\n"
+            try:
+                presentation = Presentation(io.BytesIO(content))
+                for slide in presentation.slides:
+                    for shape in slide.shapes:
+                        if hasattr(shape, "text"):
+                            text += shape.text + "\n"
+            except (BadZipFile, PackageNotFoundError, KeyError, ValueError, OSError) as exc:
+                raise ValueError("Invalid or corrupted PPTX file") from exc
         else:
             raise ValueError("Only PDF and PPTX lecture materials are supported")
 
+        material_id = f"material_{uuid.uuid4().hex}"
+        content_type = (
+            "application/pdf"
+            if lower_name.endswith(".pdf")
+            else "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        )
+        storage_id = await self.data_store.store_course_material_file(
+            material_id, filename, content_type, content
+        )
         material = {
-            "id": f"material_{uuid.uuid4().hex}",
+            "id": material_id,
             "filename": filename,
             "file_type": "pdf" if lower_name.endswith(".pdf") else "pptx",
+            "content_type": content_type,
             "size": len(content),
             "extracted_text": text[:100000],
             "uploaded_by": owner_id,
             "uploaded_at": datetime.now().isoformat(),
+            "storage_id": storage_id,
         }
         materials = list(course.get("materials", []))
         materials.append(material)
-        await self.data_store.update_course(course_id, {"materials": materials})
+        updated_course = await self.data_store.update_course(course_id, {"materials": materials})
+        if not updated_course:
+            await self.data_store.delete_course_material_file(storage_id)
+            return None
         return material
+
+    async def get_material_file(self, course_id: str, material_id: str):
+        course = await self.data_store.get_course(course_id)
+        if not course:
+            return None
+        material = next(
+            (item for item in course.get("materials", []) if item.get("id") == material_id),
+            None,
+        )
+        if not material or not material.get("storage_id"):
+            return None
+        content = await self.data_store.get_course_material_file(material["storage_id"])
+        if content is None:
+            return None
+        return {"metadata": material, "content": content}
 
     async def delete_material(self, course_id: str, material_id: str):
         course = await self.data_store.get_course(course_id)
         if not course:
             return None
-        materials = [m for m in course.get("materials", []) if m.get("id") != material_id]
-        if len(materials) == len(course.get("materials", [])):
+        existing = next(
+            (item for item in course.get("materials", []) if item.get("id") == material_id),
+            None,
+        )
+        if existing is None:
             return False
+        storage_id = existing.get("storage_id")
+        if storage_id:
+            await self.data_store.delete_course_material_file(storage_id)
+        materials = [m for m in course.get("materials", []) if m.get("id") != material_id]
         await self.data_store.update_course(course_id, {"materials": materials})
         return True

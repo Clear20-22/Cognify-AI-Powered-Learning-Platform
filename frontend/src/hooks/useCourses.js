@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { apiService } from "../services/apiService";
 
 export function useCourses() {
@@ -6,18 +6,18 @@ export function useCourses() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const loadCourses = async (query = "", owned = false) => {
+  const loadCourses = useCallback(async (query = "", owned = false) => {
     setLoading(true);
     setError("");
     try {
       const data = await apiService.listCourses(query, owned);
       setCourses(data.courses || []);
     } catch (err) {
-      setError(err.message);
+      setError(err.message || "Failed to load courses.");
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   return { courses, loading, error, loadCourses, setCourses };
 }

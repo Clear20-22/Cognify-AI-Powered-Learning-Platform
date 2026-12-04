@@ -7,10 +7,12 @@ class CourseMaterial(BaseModel):
     id: str
     filename: str
     file_type: str
+    content_type: str = "application/octet-stream"
     size: int
     extracted_text: str = ""
     uploaded_by: str
     uploaded_at: str
+    storage_id: Optional[str] = None
 
 
 class Course(BaseModel):

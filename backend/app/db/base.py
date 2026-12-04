@@ -7,6 +7,8 @@ from abc import ABC, abstractmethod
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 import logging
+from bson import ObjectId
+from gridfs.errors import NoFile
 from motor.motor_asyncio import AsyncIOMotorGridFSBucket
 
 logger = logging.getLogger(__name__)
@@ -46,6 +48,17 @@ class IDataStore(ABC):
 
     @abstractmethod
     async def delete_course(self, course_id: str) -> bool: ...
+
+    @abstractmethod
+    async def store_course_material_file(
+        self, material_id: str, filename: str, content_type: str, content: bytes
+    ) -> str: ...
+
+    @abstractmethod
+    async def get_course_material_file(self, file_id: str) -> Optional[bytes]: ...
+
+    @abstractmethod
+    async def delete_course_material_file(self, file_id: str) -> bool: ...
 
     # Chat methods
     @abstractmethod
@@ -169,6 +182,34 @@ class MongoDataStore(BaseRepository, IDataStore):
 
     async def delete_course(self, course_id: str) -> bool:
         return await self.delete("courses", course_id)
+
+    async def store_course_material_file(
+        self, material_id: str, filename: str, content_type: str, content: bytes
+    ) -> str:
+        file_id = await self.fs.upload_from_stream(
+            filename,
+            content,
+            metadata={"material_id": material_id, "content_type": content_type},
+        )
+        return str(file_id)
+
+    async def get_course_material_file(self, file_id: str) -> Optional[bytes]:
+        if not ObjectId.is_valid(file_id):
+            return None
+        try:
+            stream = await self.fs.open_download_stream(ObjectId(file_id))
+        except NoFile:
+            return None
+        return await stream.read()
+
+    async def delete_course_material_file(self, file_id: str) -> bool:
+        if not ObjectId.is_valid(file_id):
+            return False
+        try:
+            await self.fs.delete(ObjectId(file_id))
+        except NoFile:
+            return False
+        return True
 
     async def add_chat(self, chat_id: str, chat_data: Dict) -> Dict:
         return await self.create("chats", chat_id, chat_data)

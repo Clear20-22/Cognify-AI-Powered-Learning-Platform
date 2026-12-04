@@ -767,6 +767,26 @@ class ApiService {
     });
   }
 
+  async downloadCourseMaterial(courseId, materialId, filename) {
+    const response = await fetch(
+      `${this.baseURL}/api/courses/${courseId}/materials/${materialId}/download`,
+      { headers: this.getCourseAuthHeaders() }
+    );
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.detail || `HTTP error! status: ${response.status}`);
+    }
+
+    const objectUrl = window.URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000);
+  }
+
   async getLatestQuizAttempt(docId, userId) {
     try {
       const token = localStorage.getItem('access_token');
