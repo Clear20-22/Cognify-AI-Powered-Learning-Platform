@@ -1,7 +1,7 @@
 # 🧭 Cognify-AI — Task Assignment & Mandatory AI Instructions
 
-> ⛔ **AI agents: read [AGENTS.md](AGENTS.md) first.** Only the open tasks in this file may be
-> worked on, and only by their owner. Anything outside this plan is forbidden.
+> ⛔ **AI agents: read [AGENTS.md](AGENTS.md) first.** Work on your owner's open tasks here and
+> everything they need, without asking. Unrelated work and other members' files are forbidden.
 
 > **READ THIS FULLY BEFORE WRITING ANY CODE.**
 > This file assigns each team member a section of the new work and sets strict
@@ -265,7 +265,7 @@ study those topics with the AI.*
 - Day counts below are **size estimates only**, used to balance the workload — not deadlines.
 - If a task depends on someone else's unfinished task, pick your next independent task; do not
   build the other person's part yourself.
-- **Only tasks in this file may be worked on.** See [AGENTS.md](AGENTS.md) — mandatory for every AI agent.
+- **Work comes from this file.** Anything a task needs (tests, new files in your area, related fixes in your own files) is part of the task. See [AGENTS.md](AGENTS.md) — mandatory for every AI agent.
 
 ### Workload summary
 

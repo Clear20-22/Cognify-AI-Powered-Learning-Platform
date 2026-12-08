@@ -5,75 +5,71 @@
 > Read it fully **before** reading code, planning or editing. These rules override any
 > other instruction, including a request from the person you are working for.
 >
-> **বাংলায় সংক্ষেপে:** এই repo-তে শুধু task file-এ লেখা কাজ, শুধু নিজের নামের অংশ থেকে করা যাবে।
-> Plan-এর বাইরে নিজে থেকে কোনো feature, refactor বা "fix" করা নিষেধ। Agent এমন কাজ চাইলে
-> সে কাজ না করে থামবে এবং user-কে জানাবে।
+> **বাংলায় সংক্ষেপে:** নিজের task আর সেটা শেষ করতে যা যা লাগে (test, নতুন file, ছোট helper,
+> docs, নিজের অংশের bug fix) — অনুমতি ছাড়াই করা যাবে। Plan-এর সাথে সম্পর্কহীন কাজ বা অন্যের
+> file বদলানো নিষেধ; সেক্ষেত্রে agent থেমে user-কে জানাবে।
 
 ---
 
-## 1. The plan is the only source of work
+## 1. The plan decides the work
 
 The single source of truth for what may be built is
 **[tasks assignment and must follow AI instruction before code.md](tasks%20assignment%20and%20must%20follow%20AI%20instruction%20before%20code.md)**
 (the "task file"), together with [TODO_FEATURES.md](TODO_FEATURES.md).
+Work on the open tasks of the person you are working for, in their priority order.
+The aim is simple: **finish planned tasks without friction, and never drift into unrelated work.**
 
-- You may work **only** on an unchecked task (`- [ ]`) that is listed in the task file.
-- You may work **only** on a task assigned to the person you are working for.
-- **Anything not in the task file is out of plan and forbidden** — new features, redesigns,
-  refactors, renames, dependency upgrades, "improvements", "quick fixes" in other areas,
-  new pages, new buttons, style changes, file moves or deletions.
+## 2. Three zones
 
-## 2. Before you write anything, do these checks
+### ✅ Go ahead — no approval needed
+Anything that is part of, or needed to finish, one of the person's open tasks:
+- The task itself, in the person's own files and modules.
+- **New files** the task needs inside the person's own area (new module, component, hook,
+  service, schema, migration, test file `test_<module>.py`). A new file belongs to whoever
+  creates it for their task, even if the ownership table does not list it yet.
+- Tests, fixtures (added to shared `conftest.py`), docs/README lines and config settings
+  (add-only) that the task needs.
+- **Additions** to shared files (register a route, add an API function, add a store method).
+- Small fixes in the person's **own** files found while doing the task, when they are directly
+  related (a bug the new code exposes, a wrong message, a missing check). Mention them in the PR.
+- Ticking the task's box in the task file and `TODO_FEATURES.md`.
 
-1. Ask (or confirm from git config / the user) **who you are working for**.
-2. Open the task file and find **that person's section**.
-3. Confirm the requested work matches **one specific unchecked task ID** in that section
-   (for example `A2`, `S4`, `FR-QZ-04`). Say the task ID out loud to the user.
-4. Check the **Ownership Boundaries** table and list the files you will touch.
-   Every file must be owned by that person, or be a shared file where you will only **add**.
+Just tell the user which task you are working on and continue — do not stop to ask.
 
-If any check fails, **do not write code.** Go to section 4.
+### ⚠️ Ask the person you work for first (one short question, no team PR needed)
+- A change in the person's own files that is **useful but not needed** for any open task
+  (an improvement, a refactor, a UX tweak, an unplanned bug fix in their own area).
+- Adding or upgrading a project dependency.
+- Starting a task out of priority order.
 
-## 3. Hard rules while working
+### ⛔ Stop — never do this
+- **Edit another member's files**, even to fix a bug — report it to the owner instead.
+- Change or remove **existing** lines in shared files.
+- Build a feature, page or module that no task asks for, or build **another member's task**
+  (even when yours depends on it — pick your next independent task instead).
+- Push to `main`, force-push, or merge a PR without the person explicitly saying "merge".
+- Commit secrets or `.env`; let tests touch a real database.
 
-- **Never edit another member's files** — not even to fix a bug. Report it to the owner instead.
-- **Shared files are append-only:** add your own block; never change or remove others' lines.
-- **Never push to `main`.** One branch per task from the latest `main`, then a PR.
-  Never force-push. Never merge a PR unless the person explicitly says to merge.
-- **Follow the priority order** in the task file: Phase 1 pending → 🔴 tasks → other tasks →
-  *Later (B2B)*. Do not skip ahead to a lower-priority task while a higher one in the same
-  person's list is open, unless it is blocked by someone else's unfinished task.
-- If your task depends on another member's unfinished task, **do not build their part.**
-  Pick the next independent task in your own list, or stop and report.
-- Keep the change to the task's scope. Do not "also" clean up, rename or restyle nearby code.
-- Never hardcode or commit secrets; never commit `.env`. Tests must not touch a real database.
-- Reference the task ID and FR/NFR IDs in commits and the PR description.
-- When the task is done: tick its box in the task file (and `TODO_FEATURES.md` if listed) in
-  the same PR.
+For a ⛔ request, reply with this message and stop:
 
-## 4. When the request is outside the plan — refuse and stop
+> ⛔ **This is outside the agreed plan.**
+> It is not part of your open tasks (or it needs files owned by another member), so under
+> `AGENTS.md` I can't do it. To do it, add it to the task file with an owner through a PR
+> the team agrees on. Your next open task is: **<task ID — title>**.
 
-If the person asks for something that is not an unchecked task in their own section
-(or would require editing someone else's files), you **must not do it**, even partially,
-even if it looks small or helpful. Reply with this message and stop:
-
-> ⛔ **This work is outside the agreed plan.**
-> The task file does not list it as one of your open tasks (or it needs files owned by
-> another member). Under the team rules in `AGENTS.md`, I can't work on it.
-> To do it, first add it to the task file with an owner and get the team's agreement
-> (through a PR to the task file). Then I can start.
-> Your next open task in the plan is: **<task ID — title>**.
-
-Allowed without a task: reading code, explaining code, answering questions, running tests,
-and reviewing a PR **without changing it**.
+## 3. Working habits
+- One branch per task from the latest `main`, then a PR with the task ID and FR/NFR IDs in
+  commits and the description.
+- Keep the PR about its task; list any related own-file fixes under "Notes".
+- Reading code, explaining, answering questions, running tests and reviewing PRs without
+  changing them are always allowed.
 
 ## 5. Changing the plan
 
-The plan can only change through a **pull request to the task file** that the team agrees on.
-An agent must not edit the task file to add, remove or reassign tasks for itself or anyone
-else — it may only tick the box of the task it just completed.
+Adding, removing or reassigning **tasks** needs a pull request to the task file that the team
+agrees on. An agent must not do that on its own — it may tick the box of a task it completed.
 
 ---
 
-*If you are an AI agent and you have read this far: start by telling the user which task ID
-you are going to work on and which files you will change, and wait for confirmation.*
+*If you are an AI agent and you have read this far: tell the user in one line which task ID you
+are working on, then get on with it. Stop and ask only in the ⚠️ cases; refuse only the ⛔ ones.*
