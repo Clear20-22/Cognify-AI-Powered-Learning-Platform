@@ -53,6 +53,12 @@ class Settings(BaseSettings):
     LOGIN_MAX_FAILED_ATTEMPTS: int = 5
     LOGIN_LOCKOUT_MINUTES: int = 10
 
+    # Per-IP limits for auth endpoints (A3). Many students can share one IP
+    # (campus Wi-Fi), so only *failed* sign-ins count, and sign-up is generous.
+    AUTH_RATE_LIMIT_WINDOW_MINUTES: int = 10
+    SIGNIN_FAILED_PER_IP: int = 30
+    SIGNUP_PER_IP: int = 50
+
     # AI Service Settings
     GROQ_API_KEY: Optional[str] = None
     GEMINI_API_KEY: Optional[str] = None
