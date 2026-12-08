@@ -16,12 +16,13 @@ class InMemoryDataStore(IDataStore):
         self.chats: Dict[str, Dict[str, Any]] = {}
         self.exams: Dict[str, Dict[str, Any]] = {}
         self.notes: Dict[str, Dict[str, Any]] = {}
+        self.courses: Dict[str, Dict[str, Any]] = {}
+        self.course_material_files: Dict[str, bytes] = {}
         self.assignments: Dict[str, Dict[str, Any]] = {}
         self.classrooms: Dict[str, Dict[str, Any]] = {}
         self.classroom_announcements: Dict[str, Dict[str, Any]] = {}
         self.submissions: Dict[str, Dict[str, Any]] = {}
         self.files: Dict[str, Dict[str, Any]] = {}
-
     # User methods
     async def add_user(self, user_id: str, user_data: Dict[str, Any]) -> Dict[str, Any]:
         user_data["id"] = user_id
@@ -51,6 +52,49 @@ class InMemoryDataStore(IDataStore):
             key=lambda x: x.get("created_at", ""),
             reverse=True
         )[:limit]
+
+    # Course methods (ARIK — FR-CRS)
+    async def add_course(self, course_id: str, course_data: Dict[str, Any]) -> Dict[str, Any]:
+        course_data["id"] = course_id
+        course_data.setdefault("created_at", datetime.now().isoformat())
+        course_data.setdefault("updated_at", datetime.now().isoformat())
+        self.courses[course_id] = course_data
+        return course_data
+
+    async def get_course(self, course_id: str) -> Optional[Dict[str, Any]]:
+        return self.courses.get(course_id)
+
+    async def list_courses(self, limit: int = 100) -> List[Dict[str, Any]]:
+        return sorted(
+            self.courses.values(),
+            key=lambda x: x.get("created_at", ""),
+            reverse=True
+        )[:limit]
+
+    async def update_course(self, course_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if course_id in self.courses:
+            self.courses[course_id].update(updates)
+            self.courses[course_id]["updated_at"] = datetime.now().isoformat()
+            return self.courses[course_id]
+        return None
+
+    async def delete_course(self, course_id: str) -> bool:
+        if course_id in self.courses:
+            del self.courses[course_id]
+            return True
+        return False
+
+    async def store_course_material_file(
+        self, material_id: str, filename: str, content_type: str, content: bytes
+    ) -> str:
+        self.course_material_files[material_id] = content
+        return material_id
+
+    async def get_course_material_file(self, file_id: str) -> Optional[bytes]:
+        return self.course_material_files.get(file_id)
+
+    async def delete_course_material_file(self, file_id: str) -> bool:
+        return self.course_material_files.pop(file_id, None) is not None
 
     # Chat methods
     async def add_chat(self, chat_id: str, chat_data: Dict[str, Any]) -> Dict[str, Any]:

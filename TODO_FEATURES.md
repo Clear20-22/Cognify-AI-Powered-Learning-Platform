@@ -18,12 +18,12 @@
 - [x] Role-based access control — restrict endpoints/pages per role, 403 on forbidden `FR-AUTH-07` *(backend `require_role()` + frontend `hasRole()`)*
 
 ### 2. Course Management (new module)
-- [ ] Teacher creates course (title, code, description) `FR-CRS-01`
-- [ ] Teacher edits/deletes own courses only (403 otherwise) `FR-CRS-02`
-- [ ] Upload lecture materials (PDF/PPTX) to a course `FR-CRS-03`
-- [ ] Student browses + enrolls in courses `FR-CRS-04`
+- [x] Teacher creates course (title, code, description) `FR-CRS-01`
+- [x] Teacher edits/deletes own courses only (403 otherwise) `FR-CRS-02`
+- [x] Upload lecture materials (PDF/PPTX) to a course `FR-CRS-03`
+- [x] Student browses + enrolls in courses `FR-CRS-04`
 - [ ] Access materials/quizzes only for enrolled courses `FR-CRS-05`
-- [ ] Search courses by title/code `FR-CRS-07`
+- [x] Search courses by title/code `FR-CRS-07`
 
 ### 3. Assignment Management (new module)
 - [x] Teacher creates assignment (title, desc, deadline, max marks, files) `FR-ASG-01`
@@ -92,7 +92,7 @@
 - [ ] Order pending assignments by nearest deadline `FR-SDSH-02`
 
 ### Course (extra)
-- [ ] Teacher views/removes enrolled students `FR-CRS-06`
+- [x] Teacher views/removes enrolled students `FR-CRS-06`
 
 ### Non-functional
 - [x] Login lockout after 5 failed attempts / 10 min `NFR-SEC-07`
@@ -122,7 +122,7 @@
 ### Other
 - [ ] Export course results as CSV `FR-ANL-08`
 - [ ] Teacher: topics with class accuracy < 50% `FR-ANL-07`
-- [ ] Student un-enroll (results retained) `FR-CRS-08`
+- [x] Student un-enroll (results retained) `FR-CRS-08`
 - [ ] Accessibility: Lighthouse ≥ 80, keyboard nav, 4.5:1 contrast `NFR-ACC-01..03`
 
 ---

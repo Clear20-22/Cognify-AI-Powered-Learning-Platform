@@ -10,6 +10,8 @@ import Performance from "./components/Performance";
 import StudyPatterns from "./components/StudyPatterns";
 import PracticeTest from "./components/PracticeTest";
 import AuthModal from "./components/AuthModal";
+import Courses from "./components/Courses";
+import CourseDetail from "./components/CourseDetail";
 import ProfileSettings from "./components/ProfileSettings";
 import AdminUsers from "./components/AdminUsers";
 import Assignments from "./components/Assignments";
@@ -179,6 +181,27 @@ function AppContent() {
           element={
             user ? (
               <PracticeTest onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
+        {/* ARIK — Course Management (FR-CRS) */}
+        <Route
+          path="/courses"
+          element={
+            user ? (
+              <Courses onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
+        <Route
+          path="/courses/:courseId"
+          element={
+            user ? (
+              <CourseDetail onNavigate={handleNavigate} />
             ) : (
               <Navigate to="/" replace />
             )
