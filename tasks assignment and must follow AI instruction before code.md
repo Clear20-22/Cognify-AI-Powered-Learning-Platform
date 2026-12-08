@@ -358,6 +358,29 @@ study those topics with the AI.*
 | **ARIK** | **NEW only:** `backend/app/api/v1/courses.py`, `services/course_service.py`, `models/course.py`, `schemas/course.py` · `frontend/.../Courses.jsx`, `CourseDetail.jsx`, `hooks/useCourses.js` · **Phase 2 NEW:** `api/v1/payments.py`, `services/payment_service.py`, `frontend/.../Checkout.jsx`, `frontend/e2e/*` (Playwright) |
 | **MASUM** | **NEW only:** `backend/app/realtime/*` (new folder), `api/v1/live.py` · `frontend/.../LiveQuiz.jsx`, `LiveQuizHost.jsx`, `Leaderboard.jsx`, `hooks/useLiveQuiz.js` · **Phase 2:** `docker-compose.yml`, `Dockerfile`s, deployment config, **NEW** `services/email_service.py`, push + Redis adapters inside `realtime/` |
 
+### 🧪 Test files — every owner tests their own code
+Every task must ship with tests (Definition of Done), so each owner **may create and edit
+test files for their own modules** without asking first:
+- **New test files:** `backend/tests/test_<your_module>.py` (for example Arik's
+  `test_payments.py`, Sojib's `test_usage.py`, Mim's `test_quizzes.py`). The new file belongs
+  to whoever creates it for their own task. Masum keeps his tests in `backend/app/realtime/tests/`.
+  Browser end-to-end tests live in `frontend/e2e/` (Arik, task R6).
+- **Existing test files:**
+
+| Owner | Test files |
+|---|---|
+| **AKRAM** | `test_auth_rbac.py`, `test_auth_rate_limit.py`, `test_assignments.py`, `test_notes.py`, `test_teacher_dashboard.py` |
+| **SOJIB** | `test_ai_providers.py`, `test_document_extractors.py` |
+| **MIM** | `test_classrooms.py` |
+| **ARIK** | `test_courses.py` |
+| **MASUM** | `backend/app/realtime/tests/*` |
+| **Shared (append-only)** | `conftest.py` (add your own fixtures), `test_api_endpoints.py`, `test_datastore.py` (add your own test functions) |
+
+- A test may call **any** API endpoint as a black box, including other members'
+  endpoints (for example signing up a user). It must not import other members' internals or
+  edit their test files.
+- Tests must never touch a real database (Integration Notes §7).
+
 ### 🔓 Shared – coordinate first (append-only, never edit others' lines)
 `backend/app/api/v1/router.py` (register your own router) · `backend/main.py` ·
 `frontend/src/App.jsx` (add your own routes) · `frontend/src/services/apiService.js`
