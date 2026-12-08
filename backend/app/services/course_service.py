@@ -13,6 +13,11 @@ from pdfplumber.utils.exceptions import PdfminerException
 from app.db.base import IDataStore
 
 
+# Search, duplicate-code checks and enrolment lookups scan every course, not just
+# the newest 100 (the data store default).
+COURSE_SCAN_LIMIT = 100_000
+
+
 class CourseService:
     def __init__(self, data_store: IDataStore):
         self.data_store = data_store
@@ -37,7 +42,7 @@ class CourseService:
         return await self.data_store.get_course(course_id)
 
     async def list_courses(self, search: Optional[str] = None, owner_id: Optional[str] = None):
-        courses = await self.data_store.list_courses()
+        courses = await self.data_store.list_courses(limit=COURSE_SCAN_LIMIT)
         if owner_id:
             courses = [course for course in courses if course.get("owner_id") == owner_id]
         if search:
@@ -50,7 +55,7 @@ class CourseService:
         return courses
 
     async def get_enrolled_course_ids(self, student_id: str) -> list[str]:
-        courses = await self.data_store.list_courses()
+        courses = await self.data_store.list_courses(limit=COURSE_SCAN_LIMIT)
         return [
             course["id"]
             for course in courses

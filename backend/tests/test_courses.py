@@ -200,3 +200,18 @@ def test_teacher_can_view_and_remove_enrolled_students(course_users):
         f"/api/courses/{course_id}/students",
         headers=teacher,
     ).json() == []
+
+
+def test_more_than_100_courses_are_all_searchable_and_codes_stay_unique(course_users):
+    client = course_users["client"]
+    teacher = course_users["teacher"]
+    student = course_users["student"]
+    for i in range(101):
+        assert create_course(client, teacher, title=f"Course {i}", code=f"BULK{i:03d}").status_code == 201
+    # BULK000 is the oldest course, outside the newest 100.
+    assert create_course(client, teacher, title="Duplicate", code="bulk000").status_code == 400
+    found = client.get("/api/courses", params={"q": "BULK000"}, headers=student).json()
+    assert found["total"] == 1
+    oldest_id = found["courses"][0]["id"]
+    assert client.post(f"/api/courses/{oldest_id}/enroll", headers=student).status_code == 200
+    assert oldest_id in client.get("/api/courses/enrolled", headers=student).json()
