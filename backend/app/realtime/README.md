@@ -9,8 +9,8 @@ practice exams, documents, account management and notes keep their own modules.
 
 Start the backend and frontend using the root README. Sign in with a registered
 teacher or student account; anonymous demo sessions cannot use live rooms.
-The authenticated application now includes a **Host live quiz** or **Join live
-quiz** link and a private **Class updates** panel on every page.
+The Classrooms and Teacher Dashboard pages include live quiz links and a private
+**Class updates** panel. The notification stream stays connected while navigating.
 
 1. A teacher opens `/live/host`, writes 1–50 questions with 2–6 distinct options
    and one correct answer, and creates a room.
@@ -35,8 +35,8 @@ entries are changed. A teammate must review before merging to `main`.
 | FR-RT-03 | Only the owning teacher advances; question state is pushed immediately. |
 | FR-RT-04 | Validated server-side answers, one per student/question, with deadline enforcement. |
 | FR-RT-05 | Server-scored ranked leaderboard broadcasts after accepted answers. |
-| FR-RT-06 | Reconnect restores membership, submitted answers and score. |
-| FR-RT-07 | Private authenticated notification stream, bounded replay and global panel support quiz, assignment and marks events. Upstream event producers remain an integration dependency. |
+| FR-RT-06 | Reconnect and backend restart restore unexpired rooms, membership, submitted answers, deadlines and score from MongoDB. |
+| FR-RT-07 | Live quiz start/results, assignment creation and assignment grading publish authorized private updates, with durable replay and dismissal. |
 
 Subsecond question and score delivery is checked locally. Internet delivery
 latency depends on the deployed server and network.
@@ -53,6 +53,8 @@ POST /api/live/sessions                 teacher; creates and returns room state
 GET  /api/live/sessions/{code}          owner or already joined student
 POST /api/live/sessions/{code}/advance  owning teacher
 POST /api/live/sessions/{code}/end      owning teacher
+GET  /api/live/notifications            current account's latest updates
+POST /api/live/notifications/dismiss    current account; {"notification_ids":[...]}
 WS   /ws/live/{code}                   owner or student joining by code
 WS   /ws/notifications                 private account updates
 ```
@@ -83,8 +85,17 @@ WebSockets automatically select `ws:` or `wss:` from that URL.
 
 ## Notification contract for quiz and assignment owners
 
-The notification stream is read-only to clients. Trusted upstream services call
-this API after a successful quiz publish, assignment creation or marks release:
+The notification stream is read-only to clients. Live quiz start and completion
+publish updates to joined participants. An additive response adapter observes
+successful assignment creation and grading through their existing REST contracts.
+It reloads saved entities through the public datastore, targets active classroom
+members, and sends marks only to the saved submission owner. Failed operations
+publish nothing. Legacy unlinked assignments target active students using the
+existing list-users contract, bounded to 100,000 accounts; recipients are sent in
+batches of at most 500.
+
+Future teacher-quiz publishers can use the same trusted service API after a
+successful publish, deriving recipients from their authorization rules:
 
 ```python
 from app.api.v1.live import get_live_service
@@ -100,22 +111,30 @@ await get_live_service(request).notifications.publish(
 
 For `marks_released`, target the individual student's authorized account, never
 the entire class. Do not include tokens, passwords or private marks in a class
-broadcast. The broker retains and replays the latest 50 messages per account.
-
-Current `main` does not contain the course, assignment or teacher-quiz modules.
-Their owners must call this contract when those features are implemented.
-FR-RT-07 remains unchecked in the master TODO until the source events are wired;
-transport, privacy, replay and rendering are implemented and tested here.
+broadcast. The broker retains and replays the latest 50 messages per account for
+30 days after the account's last update. Clearing notifications persists only the
+displayed IDs; a concurrently delivered update stays visible. Other tabs receive
+the updated history. Notification delivery errors do not undo an already-saved
+assignment or quiz command; there is no transactional outbox for retrying failed
+source notifications.
 
 ## Deployment limits
 
-Room state and notification replay are process local. Run **one backend worker**.
-Reconnect survives network interruptions, but a backend restart clears rooms and
-scores. Shared storage/pub-sub is needed for multiworker or durable operation.
+Rooms and updates reuse the application's connected **`cognify_db`** database and
+Mongo client. The module creates `live_quiz_rooms` and `live_notifications` with
+expiry indexes on first use. Questions, participants, answers and scores persist
+before success is acknowledged; failed saves return 503 and roll back local
+changes. A configured but disconnected database returns 503 instead of silently
+creating temporary rooms. With no MongoDB URI configured, isolated demos/tests
+can use the memory repository.
+
+Run **one backend worker**: durable state survives restart, while socket fan-out
+and active room locks remain process local. Multiple concurrent workers still
+require distributed concurrency control and shared pub/sub.
 
 Rooms expire after six hours; finished rooms are retained for at most one hour.
 Default limits: 100 rooms, 500 participants per room, four room sockets per user,
-four notification sockets per user and 5000 retained notification accounts.
+four notification sockets per user and 5000 cached notification accounts.
 The fifth connection replaces the oldest; slow socket sends time out separately.
 
 For a same-origin HTTPS reverse proxy, its owner must forward `/ws/` to FastAPI

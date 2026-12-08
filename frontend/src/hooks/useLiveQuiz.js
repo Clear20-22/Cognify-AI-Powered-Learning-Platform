@@ -29,10 +29,13 @@ export function useLiveNotifications() {
   const token = localStorage.getItem("access_token");
   const userId = user?.id;
   const eligible = ["student", "teacher"].includes(user?.role) && Boolean(token && token !== "demo-token");
-  const [updates, setUpdates] = useState({ userId, notifications: [] });
+  const [updates, setUpdates] = useState({ userId, notifications: [], connection: "disconnected", error: "", clearing: false });
+  const clearingRef = useRef(null);
+  const identityRef = useRef(null);
+  identityRef.current = `${userId || ""}:${token || ""}`;
 
   useEffect(() => {
-    setUpdates({ userId, notifications: [] });
+    setUpdates({ userId, notifications: [], connection: "connecting", error: "", clearing: false });
     if (!userId || !eligible) return undefined;
     let stopped = false;
     let retries = 0;
@@ -53,12 +56,14 @@ export function useLiveNotifications() {
           const message = JSON.parse(event.data);
           clearTimeout(authenticationTimer);
           retries = 0;
-          const incoming = message.type === "notification" ? [message.notification] : message.type === "notifications" ? message.notifications || [] : [];
-          if (incoming.length) setUpdates((previous) => {
-            const byId = new Map((previous.userId === userId ? previous.notifications : []).map((item) => [item.id, item]));
+          const incoming = message.type === "notification" ? [message.notification] : message.type === "notifications" ? message.notifications || [] : null;
+          if (incoming) setUpdates((previous) => {
+            const existing = message.type === "notifications" ? [] : previous.userId === userId ? previous.notifications : [];
+            const byId = new Map(existing.map((item) => [item.id, item]));
             incoming.filter((item) => item?.id).forEach((item) => byId.set(item.id, item));
-            return { userId, notifications: [...byId.values()].sort((left, right) => new Date(right.created_at || 0) - new Date(left.created_at || 0)).slice(0, 20) };
+            return { ...previous, userId, connection: "connected", error: "", notifications: [...byId.values()].sort((left, right) => new Date(right.created_at || 0) - new Date(left.created_at || 0)).slice(0, 50) };
           });
+          if (message.type === "error") setUpdates((previous) => ({ ...previous, error: message.message || "Class updates are unavailable." }));
           if (message.type === "ping") currentSocket.send(JSON.stringify({ type: "pong" }));
         } catch {
           // Ignore malformed messages without interrupting a classroom session.
@@ -66,7 +71,11 @@ export function useLiveNotifications() {
       };
       currentSocket.onclose = (event) => {
         clearTimeout(authenticationTimer);
-        if (!stopped && socket === currentSocket && ![1008, 4001, 4003, 4401, 4403].includes(event.code)) retryTimer = setTimeout(connect, Math.min(1000 * 2 ** retries++, 10000));
+        if (stopped || socket !== currentSocket) return;
+        const retryable = ![1008, 4001, 4003, 4401, 4403].includes(event.code);
+        setUpdates((previous) => ({ ...previous, connection: retryable ? "reconnecting" : "disconnected",
+          error: retryable ? previous.error : "Class updates disconnected. Refresh or sign in again." }));
+        if (retryable) retryTimer = setTimeout(connect, Math.min(1000 * 2 ** retries++, 10000));
       };
     };
     connect();
@@ -74,13 +83,51 @@ export function useLiveNotifications() {
       stopped = true;
       clearTimeout(retryTimer);
       clearTimeout(authenticationTimer);
+      clearingRef.current?.controller.abort();
+      clearingRef.current = null;
       socket?.close();
     };
   }, [userId, token, eligible]);
 
+  const clearNotifications = useCallback(async () => {
+    if (!eligible || !userId || updates.userId !== userId || clearingRef.current) return false;
+    const notificationIds = updates.notifications.map((item) => item.id);
+    if (!notificationIds.length) return true;
+    const operation = { identity: identityRef.current, controller: new AbortController() };
+    clearingRef.current = operation;
+    const timeout = setTimeout(() => operation.controller.abort(), 10000);
+    setUpdates((previous) => ({ ...previous, clearing: true, error: "" }));
+    try {
+      const response = await fetch(`${API_URL}/api/live/notifications/dismiss`, {
+        method: "POST", signal: operation.controller.signal,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ notification_ids: notificationIds }),
+      });
+      if (!response.ok) throw new Error("Class updates could not be cleared. Please retry.");
+      if (clearingRef.current !== operation || identityRef.current !== operation.identity) return false;
+      const dismissed = new Set(notificationIds);
+      setUpdates((previous) => ({ ...previous, notifications: previous.notifications.filter((item) => !dismissed.has(item.id)) }));
+      return true;
+    } catch (clearError) {
+      if (clearingRef.current === operation && identityRef.current === operation.identity) {
+        setUpdates((previous) => ({ ...previous, error: clearError.name === "AbortError" ? "Clearing updates timed out. Please retry." : clearError.message }));
+      }
+      return false;
+    } finally {
+      clearTimeout(timeout);
+      if (clearingRef.current === operation) {
+        clearingRef.current = null;
+        setUpdates((previous) => ({ ...previous, clearing: false }));
+      }
+    }
+  }, [eligible, userId, token, updates.userId, updates.notifications]);
+
   return {
     notifications: eligible && userId && updates.userId === userId ? updates.notifications : [],
-    clearNotifications: () => setUpdates({ userId, notifications: [] }),
+    clearNotifications,
+    clearingNotifications: updates.userId === userId && updates.clearing,
+    notificationConnection: updates.userId === userId ? updates.connection : "disconnected",
+    notificationError: updates.userId === userId ? updates.error : "",
   };
 }
 
@@ -107,6 +154,7 @@ export function useLiveQuiz({ initialRoomCode = "" } = {}) {
   const pendingRef = useRef(null);
   const actionTimerRef = useRef(null);
   const actionPendingRef = useRef(null);
+  const createRequestRef = useRef(null);
 
   const clearAction = useCallback(() => {
     clearTimeout(actionTimerRef.current);
@@ -124,9 +172,14 @@ export function useLiveQuiz({ initialRoomCode = "" } = {}) {
     setSession(null);
     setConnection("disconnected");
     setError("");
+    setBusy(false);
     clearPending();
     clearAction();
-  }, [storageKey, authenticated, clearPending, clearAction]);
+    return () => {
+      createRequestRef.current?.controller.abort();
+      createRequestRef.current = null;
+    };
+  }, [storageKey, authenticated, token, clearPending, clearAction]);
 
   useEffect(() => {
     if (room.owner !== storageKey) return;
@@ -223,9 +276,8 @@ export function useLiveQuiz({ initialRoomCode = "" } = {}) {
     return () => clearInterval(timer);
   }, [session?.question?.deadline, session?.status]);
 
-  const request = useCallback(async (path, body) => {
+  const request = useCallback(async (path, body, controller = new AbortController()) => {
     if (!authenticated) throw new Error("Sign in with your account to use live quizzes. Demo accounts cannot join.");
-    const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
     try {
       const response = await fetch(`${API_URL}${path}`, {
@@ -265,10 +317,14 @@ export function useLiveQuiz({ initialRoomCode = "" } = {}) {
   }, [authenticated, clearPending, clearAction, setRoomCode]);
 
   const createSession = useCallback(async (data) => {
+    if (createRequestRef.current) return null;
+    const operation = { controller: new AbortController() };
+    createRequestRef.current = operation;
     setBusy(true);
     setError("");
     try {
-      const result = await request("/api/live/sessions", data);
+      const result = await request("/api/live/sessions", data, operation.controller);
+      if (createRequestRef.current !== operation) return null;
       const created = result.session || result;
       clearPending();
       setSession(null);
@@ -276,10 +332,13 @@ export function useLiveQuiz({ initialRoomCode = "" } = {}) {
       setReconnectKey((value) => value + 1);
       return created;
     } catch (createError) {
-      setError(createError.message);
+      if (createRequestRef.current === operation) setError(createError.message);
       return null;
     } finally {
-      setBusy(false);
+      if (createRequestRef.current === operation) {
+        createRequestRef.current = null;
+        setBusy(false);
+      }
     }
   }, [request, clearPending, setRoomCode]);
 

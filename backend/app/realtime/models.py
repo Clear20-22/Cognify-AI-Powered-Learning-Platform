@@ -46,6 +46,14 @@ class LiveAnswerRequest(BaseModel):
     answer: int = Field(strict=True, ge=0, le=5)
 
 
+class DismissNotificationsRequest(BaseModel):
+    """Dismiss only the notifications the current account has already seen."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    notification_ids: list[Annotated[str, StringConstraints(min_length=1, max_length=80)]] = Field(max_length=50)
+
+
 class LiveQuizError(Exception):
     """An expected domain failure suitable for REST and WebSocket clients."""
 

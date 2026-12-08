@@ -246,13 +246,13 @@ in your own new files, so you never touch anyone else's code.
 own new folder. Completely isolated — the ideal independent new addition.
 
 **Your tasks**
-- [ ] Teacher creates a live session + unique **6-char room code** — `FR-RT-01`
-- [ ] Students join by room code (invalid/closed → error) — `FR-RT-02`
-- [ ] Teacher advances questions, pushed < 1s to all joined clients — `FR-RT-03`
-- [ ] One answer per student per question — `FR-RT-04`
-- [ ] **Live leaderboard** updates < 1s — `FR-RT-05`
-- [ ] Reconnect with same room code, keep score — `FR-RT-06`
-- [ ] Real-time notifications (new quiz/assignment/marks) — `FR-RT-07`
+- [x] Teacher creates a live session + unique **6-char room code** — `FR-RT-01`
+- [x] Students join by room code (invalid/closed → error) — `FR-RT-02`
+- [x] Teacher advances questions, pushed < 1s to all joined clients — `FR-RT-03` (verified locally)
+- [x] One answer per student per question — `FR-RT-04`
+- [x] **Live leaderboard** updates < 1s — `FR-RT-05` (verified locally)
+- [x] Reconnect with same room code, keep score — `FR-RT-06` (also restored from MongoDB after restart)
+- [x] Real-time notifications (new quiz/assignment/marks) — `FR-RT-07` (authorized source events, durable replay/dismissal)
 
 **You expose:** the `/ws/...` live endpoints (your own). Build the whole thing in a new
 `backend/app/realtime/` folder + new frontend Live components.

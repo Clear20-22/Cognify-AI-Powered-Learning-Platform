@@ -1,6 +1,7 @@
 """Live quiz HTTP and WebSocket adapters, owned by Masum (FR-RT-01..07)."""
 
 import asyncio
+import os
 from collections import deque
 from time import monotonic
 
@@ -12,7 +13,8 @@ from app.realtime.auth import (
     authenticate_socket, read_message, require_live_member, require_live_teacher,
     resolve_socket_user,
 )
-from app.realtime.models import LiveAnswerRequest, LiveSessionCreate
+from app.realtime.models import DismissNotificationsRequest, LiveAnswerRequest, LiveSessionCreate
+from app.realtime.repository import MongoLiveRepository, UnavailableLiveRepository
 from app.realtime.service import LiveQuizError, LiveQuizService
 
 router = APIRouter(prefix="/live", tags=["Live Quiz"])
@@ -20,9 +22,16 @@ ws_router = APIRouter(tags=["Live Quiz WebSockets"])
 
 
 def get_live_service(connection: HTTPConnection) -> LiveQuizService:
-    """Keep one process-local engine on each app, shared by HTTP and WS routes."""
+    """Reuse the connected application's database for live rooms and updates."""
     if not hasattr(connection.app.state, "live_quiz_service"):
-        connection.app.state.live_quiz_service = LiveQuizService()
+        database = getattr(getattr(connection.app.state, "data_store", None), "db", None)
+        if database is not None:
+            repository = MongoLiveRepository(database)
+        elif os.getenv("MONGODB_URI"):
+            repository = UnavailableLiveRepository()
+        else:
+            repository = None
+        connection.app.state.live_quiz_service = LiveQuizService(repository=repository)
     return connection.app.state.live_quiz_service
 
 
@@ -31,6 +40,19 @@ async def _http_result(operation):
         return await operation
     except LiveQuizError as exc:
         raise HTTPException(exc.status_code, detail={"code": exc.code, "message": exc.message}) from exc
+
+
+@router.get("/notifications")
+async def notifications(request: Request, user: dict = Depends(require_live_member)):
+    history = await _http_result(get_live_service(request).notifications.recent_history(user["id"]))
+    return {"notifications": history}
+
+
+@router.post("/notifications/dismiss")
+async def dismiss_notifications(payload: DismissNotificationsRequest, request: Request,
+                                user: dict = Depends(require_live_member)):
+    history = await _http_result(get_live_service(request).notifications.dismiss(user["id"], payload.notification_ids))
+    return {"notifications": history}
 
 
 @router.post("/sessions", status_code=201)
@@ -121,7 +143,8 @@ async def live_socket(websocket: WebSocket, room_code: str):
         message = getattr(exc, "message", getattr(exc, "detail", "Access denied."))
         try:
             await _error(service, websocket, code, str(message))
-            await websocket.close(code=4401 if getattr(exc, "status_code", 403) == 401 else 4403)
+            status = getattr(exc, "status_code", 403)
+            await websocket.close(code=1013 if status >= 500 else 4401 if status == 401 else 4403)
         except (RuntimeError, OSError, asyncio.TimeoutError, WebSocketDisconnect):
             pass
     except (ValueError, asyncio.TimeoutError):
@@ -165,8 +188,11 @@ async def notification_socket(websocket: WebSocket):
         pass
     except (HTTPException, LiveQuizError, ValueError, asyncio.TimeoutError) as exc:
         try:
-            await _error(service, websocket, "access_denied", str(getattr(exc, "detail", "Access denied.")), notification=True)
-            await websocket.close(code=4401 if getattr(exc, "status_code", 403) == 401 else 4403)
+            code = getattr(exc, "code", "access_denied")
+            message = getattr(exc, "message", getattr(exc, "detail", "Access denied."))
+            await _error(service, websocket, code, str(message), notification=True)
+            status = getattr(exc, "status_code", 403)
+            await websocket.close(code=1013 if status >= 500 else 4401 if status == 401 else 4403)
         except (RuntimeError, OSError, asyncio.TimeoutError, WebSocketDisconnect):
             pass
     finally:

@@ -56,6 +56,7 @@ with TestClient(app) as client:
    assert invalid.receive_json()['code']=='invalid_message'
  with client.websocket_connect('/ws/notifications') as stream:
   stream.send_json({'type':'authenticate','token':tokens['student']})
+  assert stream.receive_json()['notification']['event']=='quiz_published'
   assert stream.receive_json()['type']=='notifications'
   service=app.state.live_quiz_service
   client.portal.call(service.notifications.publish,['student'],'marks_released','Marks ready','Your marks are available.')

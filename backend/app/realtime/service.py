@@ -1,6 +1,7 @@
 """Server-authoritative live quiz state and scoring (FR-RT-01..06)."""
 
 import asyncio
+import logging
 import re
 import secrets
 import string
@@ -8,9 +9,14 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 from uuid import uuid4
+from copy import deepcopy
 
 from .connections import LiveConnectionManager, NotificationBroker
 from .models import LiveQuizError, LiveSessionCreate
+from .repository import MemoryLiveRepository
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -37,16 +43,12 @@ class _Room:
 
 
 class LiveQuizService:
-    """Process-local repository and domain service.
-
-    Each room serializes both mutations and broadcasts with one lock. Scores
-    survive a socket reconnect, but do not survive a backend restart. Deploy
-    with one worker until the team supplies a shared repository/pub-sub adapter.
-    """
+    """Durable server state with one worker owning process-local socket fan-out."""
 
     def __init__(self, clock: Callable[[], datetime] | None = None, max_rooms=100,
                  max_participants=500, room_ttl_seconds=21600,
-                 finished_ttl_seconds=3600, connections=None, notifications=None):
+                 finished_ttl_seconds=3600, connections=None, notifications=None,
+                 repository=None):
         if min(max_rooms, max_participants, room_ttl_seconds, finished_ttl_seconds) < 1:
             raise ValueError("Live quiz capacity and expiry limits must be positive")
         self.clock = clock or (lambda: datetime.now(timezone.utc))
@@ -55,9 +57,71 @@ class LiveQuizService:
         self.room_ttl_seconds = room_ttl_seconds
         self.finished_ttl_seconds = finished_ttl_seconds
         self.connections = connections or LiveConnectionManager()
-        self.notifications = notifications or NotificationBroker()
+        self.repository = repository if repository is not None else MemoryLiveRepository(clock=self.clock)
+        self.notifications = notifications or NotificationBroker(repository=self.repository)
         self._rooms: dict[str, _Room] = {}
         self._rooms_lock = asyncio.Lock()
+        self._initialized = False
+        self._initialize_lock = asyncio.Lock()
+
+    @staticmethod
+    def _document(room):
+        return {
+            "room_code": room.room_code, "host_id": room.host_id,
+            "title": room.title, "questions": deepcopy(room.questions),
+            "created_at": room.created_at, "expires_at": room.expires_at,
+            "status": room.status, "question_index": room.question_index,
+            "question_started_at": room.question_started_at,
+            "participants": [{"user_id": participant.user_id, "name": participant.name,
+                              "score": participant.score, "answers": dict(participant.answers)}
+                             for participant in room.participants.values()],
+        }
+
+    @staticmethod
+    def _restore(document):
+        values = deepcopy(document)
+        values.pop("_id", None)
+        values["participants"] = {
+            item["user_id"]: _Participant(**item) for item in values.get("participants", [])
+        }
+        return _Room(**values)
+
+    async def initialize(self):
+        async with self._initialize_lock:
+            if self._initialized:
+                return
+            try:
+                await self.repository.initialize()
+                rooms = await self.repository.load_rooms(self._now())
+                restored = {item["room_code"]: self._restore(item) for item in rooms}
+            except Exception as exc:
+                logger.warning("Live storage initialization failed (%s)", type(exc).__name__)
+                raise LiveQuizError(503, "storage_unavailable", "Live quiz storage is unavailable. Please retry.") from exc
+            self._rooms.update(restored)
+            self._initialized = True
+
+    async def _persist(self, room, previous=None):
+        try:
+            await self.repository.save_room(self._document(room))
+        except Exception as exc:
+            if previous is not None:
+                restored = self._restore(previous)
+                for key, value in vars(restored).items():
+                    if key != "lock":
+                        setattr(room, key, value)
+            logger.warning("Live room save failed (%s)", type(exc).__name__)
+            raise LiveQuizError(503, "storage_unavailable", "Your change could not be saved. Please retry.") from exc
+
+    async def _notify(self, room, event):
+        if not room.participants:
+            return
+        title = "Live quiz started" if event == "quiz_published" else "Live quiz results ready"
+        message = (f"{room.title} has started." if event == "quiz_published"
+                   else f"Your results for {room.title} are available.")
+        try:
+            await self.notifications.publish(list(room.participants), event, title, message, room.room_code)
+        except LiveQuizError:
+            logger.warning("Live quiz notification could not be delivered")
 
     def _now(self):
         now = self.clock()
@@ -85,6 +149,7 @@ class LiveQuizService:
 
     async def cleanup(self):
         """Remove expired rooms; also called on room creation and lookup."""
+        await self.initialize()
         now = self._now()
         async with self._rooms_lock:
             candidates = [room for room in self._rooms.values() if now >= room.expires_at]
@@ -94,12 +159,17 @@ class LiveQuizService:
                 async with self._rooms_lock:
                     if self._rooms.get(room.room_code) is not room or self._now() < room.expires_at:
                         continue
+                    try:
+                        await self.repository.delete_rooms([room.room_code])
+                    except Exception as exc:
+                        raise LiveQuizError(503, "storage_unavailable", "Live quiz storage is unavailable. Please retry.") from exc
                     self._rooms.pop(room.room_code, None)
                 await self.connections.close_room(room.room_code)
                 expired_count += 1
         return expired_count
 
     async def _room(self, code):
+        await self.initialize()
         code = self.normalize_code(code)
         async with self._rooms_lock:
             room = self._rooms.get(code)
@@ -207,6 +277,7 @@ class LiveQuizService:
             questions = [{**question.model_dump(), "id": uuid4().hex} for question in payload.questions]
             room = _Room(code, host_id, payload.title, questions, now,
                          now + timedelta(seconds=self.room_ttl_seconds))
+            await self._persist(room)
             self._rooms[code] = room
         return self._snapshot(room, host_id)
 
@@ -215,7 +286,10 @@ class LiveQuizService:
         room = await self._room(code)
         async with room.lock:
             self._check_alive(room)
+            previous = self._document(room)
             user_id = self._join(room, user)
+            if len(previous["participants"]) != len(room.participants):
+                await self._persist(room, previous)
             await self._broadcast(room)
             return self._snapshot(room, user_id)
 
@@ -224,7 +298,10 @@ class LiveQuizService:
         room = await self._room(code)
         async with room.lock:
             self._check_alive(room)
+            previous = self._document(room)
             user_id = self._join(room, user)
+            if len(previous["participants"]) != len(room.participants):
+                await self._persist(room, previous)
             await self.connections.add(room.room_code, user_id, websocket)
             await self._broadcast(room)
             return self._snapshot(room, user_id)
@@ -248,6 +325,7 @@ class LiveQuizService:
             user_id = self._host(room, user)
             if room.status == "finished":
                 raise LiveQuizError(409, "room_closed", "This live quiz has already ended")
+            previous = self._document(room)
             room.question_index += 1
             if room.question_index >= len(room.questions):
                 room.status = "finished"
@@ -256,8 +334,14 @@ class LiveQuizService:
             else:
                 room.status = "active"
                 room.question_started_at = self._now()
+            await self._persist(room, previous)
             await self._broadcast(room)
-            return self._snapshot(room, user_id)
+            event = ("marks_released" if room.status == "finished" else
+                     "quiz_published" if room.question_index == 0 else None)
+            result = self._snapshot(room, user_id)
+        if event:
+            await self._notify(room, event)
+        return result
 
     async def answer(self, code: str, user: dict, question_id: str, answer: int):
         user_id, role = self._identity(user)
@@ -281,9 +365,11 @@ class LiveQuizService:
                 raise LiveQuizError(409, "question_expired", "The answer time has expired")
             if isinstance(answer, bool) or not isinstance(answer, int) or not 0 <= answer < len(question["options"]):
                 raise LiveQuizError(400, "invalid_answer", "Choose an existing answer option")
+            previous = self._document(room)
             participant.answers[question_id] = answer
             if answer == question["correct_answer"]:
                 participant.score += 1000
+            await self._persist(room, previous)
             await self._broadcast(room)
             return {"type": "answer_accepted", "question_id": question_id, "answer": answer}
 
@@ -292,7 +378,13 @@ class LiveQuizService:
         async with room.lock:
             self._check_alive(room)
             user_id = self._host(room, user)
+            if room.status == "finished":
+                return self._snapshot(room, user_id)
+            previous = self._document(room)
             room.status = "finished"
             room.expires_at = min(room.expires_at, self._now() + timedelta(seconds=self.finished_ttl_seconds))
+            await self._persist(room, previous)
             await self._broadcast(room)
-            return self._snapshot(room, user_id)
+            result = self._snapshot(room, user_id)
+        await self._notify(room, "marks_released")
+        return result
