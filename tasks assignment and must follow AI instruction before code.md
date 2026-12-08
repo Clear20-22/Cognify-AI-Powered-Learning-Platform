@@ -57,8 +57,8 @@ Some modules depend on others. Build in this order; downstream owners code again
 1. ✅ **AKRAM** ships the **Role/RBAC contract first** (a `require_role(...)` dependency and
    `current_user.role`). Everyone else needs it to protect endpoints.
    **Done** — branch `feature/akram-auth-rbac`. See *Integration Notes* below.
-2. **ARIK** ships the **Course contract** (`course_id` + `GET /courses/{id}`). Assignments
-   and teacher-quizzes reference `course_id` only.
+2. ✅ **ARIK** ships the **Course contract** (`course_id` + `GET /courses/{id}`). Assignments
+   and teacher-quizzes reference `course_id` only. **Done** — PR #18 (merged 2026-12-08).
 3. Everyone else builds in parallel against those two contracts.
 
 ---
@@ -168,32 +168,64 @@ would pollute the shared database.
 
 # 👥 Task Assignments
 
-## 🟡 AKRAM — Identity, Access, Assignments & Account (largest share, you drive it)
-**Why you:** you already own Auth and Notes. You extend that into the full
-access-control + account + assignment backbone, which everything else depends on.
-
-**Your tasks**
-- [x] Add `role` (Student / Teacher / Admin) to signup & user model — `FR-AUTH-01`
-- [x] Password policy: min 8, upper + lower + digit — `FR-AUTH-03`
-- [x] **RBAC dependency** `require_role(...)` + `current_user.role`; 403 on forbidden — `FR-AUTH-07`
-- [x] Admin: list users, deactivate/reactivate — `FR-AUTH-09` *(Admin page `/admin`)*
-- [x] Profile update + change password — `FR-AUTH-10`; full logout — `FR-AUTH-08` *(Profile page `/profile`)*
-- [x] Login lockout after 5 fails / 10 min — `NFR-SEC-07`; reject `$`-operator injection — `NFR-SEC-04` *(helper ready; apply it in your own schemas)*
-- [x] **Assignment module (NEW):** create / submit / deadline / grade / feedback — `FR-ASG-01..08` *(page `/assignments`; see Integration Notes §8)*
-- [x] Notes: course/topic tag + keyword search — `FR-NOTE-02/03`
-- [x] **Teacher Dashboard (NEW, read-only aggregator):** consumes others' APIs — `FR-TDSH-01/03` *(page `/teacher`, API `GET /api/assignments/dashboard`; see Integration Notes §8)*
-- [x] README fixes (model names, component tree) + resolve 20MB vs 50MB decision *(README lists both real limits: documents 50 MB, assignments 20 MB; changing the documents limit is SOJIB's call)*
-
-**You expose (contract for others):** `require_role()` dependency, `current_user.role`.
-Publish this first — Arik, Mim, Masum all need it.
+> **How this section is organised (updated 2026-12-08)**
+> - **✅ Phase 1 — Completed** keeps the finished work as a record. Do not reopen it.
+> - **⏳ Phase 1 — Still pending** is original proposal work that is not done yet. Finish it first.
+> - **🚀 Phase 2 — Market release** is the new work that turns Cognify into a product people
+>   can rely on. `W#` numbers refer to the weakness list the team reviewed; day counts are
+>   rough estimates for one person working full days.
+> - Every task still follows the ⛔ rules above and the 🔀 Git Workflow below.
 
 ---
 
-## 🔵 SOJIB — AI & Document polish (your existing turf, focused)
-**Why you:** you own the AI subsystem and Documents. These are small hardening tasks
-inside code you already wrote.
+## ✅ Phase 1 — Completed
 
-**Your tasks**
+### 🟡 AKRAM — Identity, Access, Assignments & Account
+- [x] Add `role` (Student / Teacher / Admin) to signup & user model — `FR-AUTH-01`
+- [x] **RBAC dependency** `require_role(...)` + `current_user.role`; 403 on forbidden — `FR-AUTH-07`
+- [x] Admin: list users, deactivate/reactivate — `FR-AUTH-09` *(Admin page `/admin`)*
+- [x] Profile update + change password — `FR-AUTH-10`; full logout — `FR-AUTH-08` *(Profile page `/profile`)*
+- [x] Login lockout after 5 fails / 10 min — `NFR-SEC-07`; reject `$`-operator injection — `NFR-SEC-04`
+- [x] **Assignment module:** create / submit / deadline / grade / feedback — `FR-ASG-01..08` *(page `/assignments`; Integration Notes §8)*
+- [x] Notes: course/topic tag + keyword search — `FR-NOTE-02/03`
+- [x] **Teacher Dashboard:** `FR-TDSH-01/03` *(page `/teacher`, API `GET /api/assignments/dashboard`)*
+- [x] README fixes (model names, component tree) + document the 20 MB / 50 MB limits
+- [x] ~~Password policy: min 8, upper + lower + digit — `FR-AUTH-03`~~ — was done, but the
+      signup schema was later lowered to 6 characters. **Reopened** as Phase 2 task A2.
+
+**Exposes:** `require_role()` dependency, `current_user.role`.
+
+### 🟠 ARIK — Course Management *(PR #18, merged 2026-12-08)*
+- [x] Course model + CRUD: title, code, description — `FR-CRS-01`
+- [x] Teacher edits/deletes own courses only (403 otherwise) — `FR-CRS-02`
+- [x] Upload lecture materials (PDF/PPTX) to a course — `FR-CRS-03`
+- [x] Student browses + enrolls — `FR-CRS-04`; access limited to enrolled — `FR-CRS-05`
+- [x] Teacher views/removes enrolled students — `FR-CRS-06`
+- [x] Search courses by title/code — `FR-CRS-07`; un-enroll (keep results) — `FR-CRS-08`
+
+**Exposes:** `course_id`, `GET /api/courses/{id}`, `GET /api/courses/{id}/students`,
+`GET /api/courses/enrolled`.
+
+### 🟣 MASUM — Real-Time Live Quiz / WebSockets *(PRs #7, #19)*
+- [x] Teacher creates a live session + unique **6-char room code** — `FR-RT-01`
+- [x] Students join by room code (invalid/closed → error) — `FR-RT-02`
+- [x] Teacher advances questions, pushed < 1s to all joined clients — `FR-RT-03`
+- [x] One answer per student per question — `FR-RT-04`
+- [x] **Live leaderboard** updates < 1s — `FR-RT-05`
+- [x] Reconnect with same room code, keep score (restored from MongoDB after restart) — `FR-RT-06`
+- [x] Real-time notifications (new quiz/assignment/marks), durable replay/dismissal — `FR-RT-07`
+
+**Exposes:** `/ws/live/{room_code}`, `/ws/notifications`, `/api/live/*`.
+
+### 🟢 MIM — extra work delivered outside the original list
+- [x] Classrooms (Google-Classroom style: join code, announcements, classroom assignments)
+- [x] Dashboard redesign, Pro plan page (`/pro`), floating Pro button, sidebar unread badges
+
+---
+
+## ⏳ Phase 1 — Still pending (finish these first)
+
+### 🔵 SOJIB — AI & Document polish
 - [ ] Visible "AI may be inaccurate — verify" disclaimer in chat — `FR-AI-07`
 - [ ] 30s AI timeout → clear error, keep input, allow retry — `FR-AI-09`
 - [ ] AI request rate-limit (default 30/hour/user) — `FR-AI-10`
@@ -201,15 +233,8 @@ inside code you already wrote.
 - [ ] Ask-questions-about-a-document (doc-grounded Q&A) — `FR-DOC-07`
 - [ ] Mark upload **Failed** when no extractable text (scanned PDF) — `FR-DOC-03`
 
-**You expose:** document text/Q&A endpoints (already yours). No one else edits AI/Docs.
-
----
-
-## 🟢 MIM — Quizzes & Analytics (your existing turf)
-**Why you:** you lead Exams/Practice and Analytics. You extend them into
-teacher-authored quizzes and deeper analytics.
-
-**Your tasks**
+### 🟢 MIM — Quizzes & Analytics
+*(Course contract is now available — these are no longer blocked.)*
 - [ ] Teacher-authored quiz for a course (MCQ, 2–6 options, 1 correct) — `FR-QZ-01`
 - [ ] Topic tag + difficulty (Easy/Med/Hard) per question — `FR-QZ-02`
 - [ ] Publish with start/end time window — `FR-QZ-03`
@@ -219,44 +244,98 @@ teacher-authored quizzes and deeper analytics.
 - [ ] Topic-wise accuracy (% per topic) — `FR-ANL-03`
 - [ ] Weak areas = topics < 60% accuracy with ≥ 5 answers — `FR-ANL-04`
 
-**You consume:** `course_id` (from Arik) and `require_role()` (from Akram) — by contract only.
-
 ---
 
-## 🟠 ARIK — Course Management (BRAND-NEW, fully isolated module)
-**Why you:** this is a self-contained module no one has started. You build it end-to-end
-in your own new files, so you never touch anyone else's code.
+## 🚀 Phase 2 — Market release
 
-**Your tasks**
-- [ ] Course model + CRUD: title, code, description — `FR-CRS-01`
-- [ ] Teacher edits/deletes own courses only (403 otherwise) — `FR-CRS-02`
-- [ ] Upload lecture materials (PDF/PPTX) to a course — `FR-CRS-03`
-- [ ] Student browses + enrolls — `FR-CRS-04`; access limited to enrolled — `FR-CRS-05`
-- [ ] Teacher views/removes enrolled students — `FR-CRS-06`
-- [ ] Search courses by title/code — `FR-CRS-07`; un-enroll (keep results) — `FR-CRS-08`
+**Goal:** a product people choose to come back to because it raises their marks and saves
+them time. **Wedge:** *upload your slides → practice exam in 2 minutes → see weak topics →
+study those topics with the AI.*
 
-**You expose (contract):** `course_id` (string) and `GET /courses/{id}`,
-`GET /courses/{id}/students`. Publish early — Assignments & teacher-quizzes need `course_id`.
-**You consume:** `require_role()` (from Akram).
+**Order of work**
+1. **Step 0 — Foundation (weeks 1–3), required before any real user:** tasks marked 🔴.
+2. **Step 1 — Closed beta (weeks 4–9):** 30–100 real students in 2–3 sections.
+3. **Step 2 — Public launch (weeks 10–17):** Bangla, mobile, payments.
+4. **Step 3 — Institutions / B2B (months 5–9).**
 
----
+### Workload summary
 
-## 🟣 MASUM — Real-Time Live Quiz / WebSockets (BRAND-NEW, fully isolated subsystem)
-**Why you:** the whole app is REST today; this is a separate WebSocket subsystem in its
-own new folder. Completely isolated — the ideal independent new addition.
+| Member | Phase 2 tasks | Est. days | Share |
+|---|---|---|---|
+| 🟡 Akram | 8 | ~21.5 | 23% |
+| 🟢 Mim | 7 | ~18.5 | 20% |
+| 🟠 Arik | 6 | ~18 | 20% |
+| 🟣 Masum | 7 | ~16.5 | 18% |
+| 🔵 Sojib | 7 | ~15 (+ PR reviews as repo owner) | 17% |
+| **Total** | **35** | **~89.5** | 100% |
 
-**Your tasks**
-- [x] Teacher creates a live session + unique **6-char room code** — `FR-RT-01`
-- [x] Students join by room code (invalid/closed → error) — `FR-RT-02`
-- [x] Teacher advances questions, pushed < 1s to all joined clients — `FR-RT-03` (verified locally)
-- [x] One answer per student per question — `FR-RT-04`
-- [x] **Live leaderboard** updates < 1s — `FR-RT-05` (verified locally)
-- [x] Reconnect with same room code, keep score — `FR-RT-06` (also restored from MongoDB after restart)
-- [x] Real-time notifications (new quiz/assignment/marks) — `FR-RT-07` (authorized source events, durable replay/dismissal)
+*Mim and Sojib also have the Phase 1 items above, which come first.*
 
-**You expose:** the `/ws/...` live endpoints (your own). Build the whole thing in a new
-`backend/app/realtime/` folder + new frontend Live components.
-**You consume:** `require_role()` (Akram); quiz question format (read-only reference).
+### 🟡 AKRAM — Accounts, security, institutions
+- [ ] 🔴 **A1** Password reset by email link + email verification on signup — `W1, W2` *(4 d)*
+- [ ] 🔴 **A2** Restore `FR-AUTH-03`: min 8 chars, upper + lower + digit, in signup and change-password — `W3` *(0.5 d)*
+- [ ] 🔴 **A3** Confirm login lockout covers every login path; add per-IP rate-limit — `W6` *(1 d)*
+- [ ] 🔴 **A4** Teacher role needs admin approval or an institution invite code — `W4` *(2 d)*
+- [ ] 🔴 **A5** Shorter access token + refresh token in an httpOnly cookie; "log out everywhere" — `W5` *(3 d)*
+- [ ] 🔴 **A6** Consent checkbox at signup (links to Privacy Policy/Terms); account delete + data export — `W8, W9` *(2 d)*
+- [ ] **A7** Sign in with Google — `W7` *(2 d)*
+- [ ] **A8** Institution admin panel: departments, many teachers, CSV bulk student import, institution report — *Step 3* *(6 d)*
+
+### 🔵 SOJIB — AI, documents, repository health
+- [ ] 🔴 **S1** GitHub branch protection on `main`: PR required, 1 approving review, CI must pass, no force-push — `W30, W31` *(0.5 d)*
+- [ ] 🔴 **S2** Error monitoring (Sentry, backend + frontend) and structured logging — `W24` *(2 d)*
+- [ ] 🔴 **S3** One upload limit for documents from a single config value; fix stale model names in `/health` — `W22, W14` *(0.5 d)*
+- [ ] **S4** Per-user AI usage/cost tracking + free vs Pro daily limits (backend contract for A/Arik) — `W13` *(3 d)*
+- [ ] **S5** Citations in AI answers: which document and page the answer came from — `W11` *(3 d)*
+- [ ] **S6** OCR for scanned PDFs (Bangla + English) — `W15` *(4 d)*
+- [ ] **S7** Validate AI-generated quiz questions (one correct answer, answer key consistent) — `W12` *(2 d)*
+
+**Exposes:** `GET /api/ai/usage` (remaining quota, plan) for S4 — Arik and Mim consume it.
+
+### 🟢 MIM — UI, experience, quizzes
+- [ ] **M1** Bangla / English UI: set up i18n (library, language switch, shared strings). Each owner then
+      translates **their own** components — `W16` *(6 d incl. shared pages)*
+- [ ] **M2** Mobile pass on shared layout (Sidebar, Dashboard, Classrooms, Pro page) and a mobile checklist
+      for other owners — `W17` *(4 d)*
+- [ ] **M3** PWA (installable app, offline shell) + push-notification permission UI — `W17, W18` *(2 d)*
+- [ ] **M4** First-run onboarding for students and teachers — `W20` *(2 d)*
+- [ ] **M5** Move unread-badge read state from localStorage to the server — `W19` *(1.5 d)*
+- [ ] **M6** "Report a wrong question" button on practice/quiz questions — `W12` *(1 d)*
+- [ ] **M7** Accessibility pass (keyboard, contrast, screen-reader labels) — `W23` *(2 d)*
+
+### 🟠 ARIK — Payments, courses, end-to-end testing
+- [ ] **R1** Pro subscription payments via bKash / SSLCommerz (new `payments` module + webhook) — `W21` *(5 d)*
+- [ ] **R2** Pro gating in the UI from S4's usage contract; new `Checkout.jsx`. Changes to `ProPlan.jsx`
+      go through Mim (owner) — `W21` *(2 d)*
+- [ ] **R3** Course search/listing as a database query instead of loading every course — `W28` *(1 d)*
+- [ ] **R4** Move course materials from GridFS to S3/R2 behind the data-store interface — *Step 3* *(3 d)*
+- [ ] **R5** Import classes/rosters from Google Classroom — *Step 3* *(4 d)*
+- [ ] **R6** Playwright end-to-end tests for the main flows (signup, chat, practice test, assignment, course, live quiz) + CI job — `W26` *(3 d)*
+
+### 🟣 MASUM — Deployment, real-time scale, notifications
+- [ ] 🔴 **N1** Production backend hosting that supports WebSockets (Docker on Render/Railway/VPS), HTTPS, env secrets — `W27` *(3 d)*
+- [ ] 🔴 **N2** MongoDB Atlas backups enabled + one tested restore — `W10` *(1 d)*
+- [ ] **N3** Redis pub/sub so live quiz and notifications work across several servers — `W25` *(4 d)*
+- [ ] **N4** Load test live quiz (500 students in a room), publish the numbers — `W25` *(2 d)*
+- [ ] **N5** Email notifications: assignment deadline reminder, marks released — `W18` *(3 d)*
+- [ ] **N6** Web push notifications (backend) — pairs with M3 — `W18` *(2 d)*
+- [ ] **N7** Product analytics (PostHog or Umami) with the beta metrics below — `W29` *(1.5 d)*
+
+### 👥 Everyone
+- [ ] 🔴 Write the Privacy Policy and Terms of Service together (A6 links to them) — `W8`
+- [ ] During beta: each week one member talks to 5 users for 15 minutes and writes up the notes — `W32`
+- [ ] Translate and mobile-check your **own** components (M1, M2 give the setup and checklist)
+
+### Beta metrics (what we measure in Step 1)
+- Week-1 retention ≥ 40%; practice tests per student per week
+- Score improvement on the same topic in a second attempt — our main proof of value
+- Teacher dashboard opens per week
+
+### Dependencies between Phase 2 tasks
+- **R2** needs **S4** (usage/plan contract) and **R1** (payments).
+- **M3** and **N6** ship together (push UI + backend).
+- **A6** needs the Privacy Policy/Terms text.
+- **S1** should be done first — it protects everyone's work.
 
 ---
 
@@ -264,11 +343,11 @@ own new folder. Completely isolated — the ideal independent new addition.
 
 | Owner | Files / folders you OWN (edit only these) |
 |---|---|
-| **AKRAM** | `backend/app/api/v1/auth.py`, `users.py`, `notes.py` · `schemas/auth.py`, `user.py`, `note.py` · `core/security.py` · `api/deps.py` · `services/user_service.py`, `note_service.py` · **NEW** `api/v1/assignments.py`, `services/assignment_service.py`, `models/assignment.py`, `schemas/assignment.py` · `frontend/.../AuthModal.jsx`, `hooks/useAuth.jsx`, `Notes.jsx` · **NEW** `Assignments.jsx`, `TeacherDashboard.jsx` · `README.md` |
-| **SOJIB** | `backend/app/services/ai_providers/*`, `ai_service.py` · `api/v1/chat.py`, `documents.py` · `services/chat_service.py`, `document_service.py`, `document_extractors.py`, `pdf_service.py`, `pdfReader/*` · `frontend/.../ChatPage.jsx`, `Documents.jsx`, `hooks/useChatSession.js`, `useDocumentManager.js` |
-| **MIM** | `backend/app/api/v1/exams.py` · `services/exam_service.py` · `schemas/exam.py` · **NEW** `api/v1/quizzes.py` (teacher quizzes) · `frontend/.../PracticeTest.jsx`, `Performance.jsx`, `StudyPatterns.jsx`, `hooks/useExamSession.js` |
-| **ARIK** | **NEW only:** `backend/app/api/v1/courses.py`, `services/course_service.py`, `models/course.py`, `schemas/course.py` · `frontend/.../Courses.jsx`, `CourseDetail.jsx`, `hooks/useCourses.js` |
-| **MASUM** | **NEW only:** `backend/app/realtime/*` (new folder), `api/v1/live.py` · `frontend/.../LiveQuiz.jsx`, `LiveQuizHost.jsx`, `Leaderboard.jsx`, `hooks/useLiveQuiz.js` |
+| **AKRAM** | `backend/app/api/v1/auth.py`, `users.py`, `notes.py` · `schemas/auth.py`, `user.py`, `note.py` · `core/security.py` · `api/deps.py` · `services/user_service.py`, `note_service.py` · **NEW** `api/v1/assignments.py`, `services/assignment_service.py`, `models/assignment.py`, `schemas/assignment.py` · `frontend/.../AuthModal.jsx`, `hooks/useAuth.jsx`, `Notes.jsx` · **NEW** `Assignments.jsx`, `TeacherDashboard.jsx` · `README.md` · **Phase 2:** `AdminUsers.jsx`, `ProfileSettings.jsx`, **NEW** institution admin module |
+| **SOJIB** | `backend/app/services/ai_providers/*`, `ai_service.py` · `api/v1/chat.py`, `documents.py` · `services/chat_service.py`, `document_service.py`, `document_extractors.py`, `pdf_service.py`, `pdfReader/*` · `frontend/.../ChatPage.jsx`, `Documents.jsx`, `hooks/useChatSession.js`, `useDocumentManager.js` · **Phase 2:** monitoring setup (Sentry config), **NEW** AI-usage module (`services/usage_service.py`, `api/v1/usage.py`), OCR helpers inside `document_extractors.py` |
+| **MIM** | `backend/app/api/v1/exams.py` · `services/exam_service.py` · `schemas/exam.py` · **NEW** `api/v1/quizzes.py` (teacher quizzes) · `frontend/.../PracticeTest.jsx`, `Performance.jsx`, `StudyPatterns.jsx`, `hooks/useExamSession.js` · `Classrooms.jsx`, `Dashboard.jsx`, `Sidebar.jsx` (layout), `ProPlan.jsx`, `FloatingProButton.jsx`, `UnreadBadge.jsx`, `hooks/useUnreadBadges.jsx`, `api/v1/classrooms.py` + its service/schemas · **Phase 2 NEW:** i18n setup (`frontend/src/i18n/*`), PWA files, onboarding components |
+| **ARIK** | **NEW only:** `backend/app/api/v1/courses.py`, `services/course_service.py`, `models/course.py`, `schemas/course.py` · `frontend/.../Courses.jsx`, `CourseDetail.jsx`, `hooks/useCourses.js` · **Phase 2 NEW:** `api/v1/payments.py`, `services/payment_service.py`, `frontend/.../Checkout.jsx`, `frontend/e2e/*` (Playwright) |
+| **MASUM** | **NEW only:** `backend/app/realtime/*` (new folder), `api/v1/live.py` · `frontend/.../LiveQuiz.jsx`, `LiveQuizHost.jsx`, `Leaderboard.jsx`, `hooks/useLiveQuiz.js` · **Phase 2:** `docker-compose.yml`, `Dockerfile`s, deployment config, **NEW** `services/email_service.py`, push + Redis adapters inside `realtime/` |
 
 ### 🔓 Shared – coordinate first (append-only, never edit others' lines)
 `backend/app/api/v1/router.py` (register your own router) · `backend/main.py` ·
