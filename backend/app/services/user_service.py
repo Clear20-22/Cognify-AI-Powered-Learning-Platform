@@ -269,13 +269,24 @@ class UserService:
 
         Raises:
             ValueError: User not found, current password wrong, or password unchanged
+            AccountLockedError: Too many recent failed attempts (A3)
         """
         user = await self.data_store.get_user(user_id)
         if not user:
             raise ValueError("User not found")
 
+        now = datetime.now()
+        locked_until = _parse_time(user.get("locked_until"))
+        if locked_until and locked_until > now:
+            minutes_left = max(1, int((locked_until - now).total_seconds() // 60) + 1)
+            raise AccountLockedError(
+                f"Too many failed password attempts. Try again in {minutes_left} minute(s)."
+            )
+
         hashed_password = user.get("hashed_password") or user.get("password", "")
         if not verify_password(current_password, hashed_password):
+            # Guessing the current password counts towards the same lockout as sign-in (A3)
+            await self._record_failed_login(user_id, user, now)
             raise ValueError("Current password is incorrect")
         if verify_password(new_password, hashed_password):
             raise ValueError("New password must be different from the current password")

@@ -8,6 +8,9 @@ from datetime import datetime, timedelta
 from typing import Optional, Dict, Any
 from jose import JWTError, jwt
 from passlib.context import CryptContext
+import threading
+import time
+from collections import deque
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -146,3 +149,56 @@ def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
         # Never log the token or secret key
         logger.warning(f"JWT decode error: {e}")
         return None
+
+
+class SlidingWindowLimiter:
+    """
+    In-memory per-key counter over a sliding time window (A3).
+
+    Counts live in this process only: with several backend servers each one
+    keeps its own counts, which is acceptable for brute-force protection.
+    """
+
+    MAX_KEYS = 50_000
+
+    def __init__(self):
+        self._hits: Dict[str, deque] = {}
+        self._lock = threading.Lock()
+
+    def _prune(self, key: str, window_seconds: float, now: float) -> deque:
+        hits = self._hits.get(key)
+        if hits is None:
+            return deque()
+        while hits and now - hits[0] >= window_seconds:
+            hits.popleft()
+        if not hits:
+            del self._hits[key]
+        return hits
+
+    def retry_after(self, key: str, limit: int, window_seconds: float) -> Optional[int]:
+        """Seconds until ``key`` may try again, or None if it is under the limit."""
+        now = time.monotonic()
+        with self._lock:
+            hits = self._prune(key, window_seconds, now)
+            if len(hits) < limit:
+                return None
+            return max(1, int(window_seconds - (now - hits[0])) + 1)
+
+    def hit(self, key: str, window_seconds: float) -> None:
+        """Record one event for ``key``."""
+        now = time.monotonic()
+        with self._lock:
+            if key not in self._hits and len(self._hits) >= self.MAX_KEYS:
+                # Drop the oldest-touched keys so memory stays bounded.
+                for stale in list(self._hits)[: self.MAX_KEYS // 10]:
+                    del self._hits[stale]
+            self._prune(key, window_seconds, now)
+            self._hits.setdefault(key, deque()).append(now)
+
+    def reset(self) -> None:
+        with self._lock:
+            self._hits.clear()
+
+
+# Shared limiter for sign-in / sign-up per client IP (A3)
+auth_rate_limiter = SlidingWindowLimiter()

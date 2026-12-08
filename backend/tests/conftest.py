@@ -37,3 +37,12 @@ def in_memory_store():
 def mock_ai_chain():
     """AIProviderChain initialized with MockProvider."""
     return AIProviderChain([MockProvider()])
+
+
+@pytest.fixture(autouse=True)
+def reset_auth_rate_limiter():
+    """Per-IP auth limits (A3) are process-wide; start every test with clean counts."""
+    from app.core.security import auth_rate_limiter
+    auth_rate_limiter.reset()
+    yield
+    auth_rate_limiter.reset()

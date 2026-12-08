@@ -4,7 +4,7 @@ Authentication Routes - Sign up, sign in, and own-account endpoints
 
 from datetime import datetime
 from typing import Any, Optional
-from fastapi import APIRouter, HTTPException, status, Depends
+from fastapi import APIRouter, HTTPException, status, Depends, Request
 import logging
 from app.schemas.auth import (
     SignUpRequest,
@@ -16,6 +16,8 @@ from app.schemas.auth import (
 )
 from app.services.user_service import UserService, AccountLockedError, AccountDisabledError
 from app.api.deps import get_user_service, get_current_active_user
+from app.core.config import get_settings
+from app.core.security import auth_rate_limiter
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth")
@@ -42,6 +44,25 @@ def _token_response(result: dict) -> TokenResponse:
     )
 
 
+def _client_ip(request: Request) -> str:
+    """Client IP as seen by the server (behind a proxy, run uvicorn with --proxy-headers)."""
+    return request.client.host if request.client else "unknown"
+
+
+def _check_ip_limit(kind: str, request: Request, limit: int) -> str:
+    """Raise 429 when this IP is over ``limit`` for ``kind`` in the window (A3)."""
+    key = f"{kind}:{_client_ip(request)}"
+    window = get_settings().AUTH_RATE_LIMIT_WINDOW_MINUTES * 60
+    retry = auth_rate_limiter.retry_after(key, limit, window)
+    if retry is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many attempts from this network. Please try again later.",
+            headers={"Retry-After": str(retry)},
+        )
+    return key
+
+
 def _current_user_response(user: dict) -> CurrentUserResponse:
     """Build the own-profile response from a user document."""
     return CurrentUserResponse(
@@ -57,13 +78,17 @@ def _current_user_response(user: dict) -> CurrentUserResponse:
 @router.post("/signup", response_model=TokenResponse)
 async def sign_up(
     request: SignUpRequest,
+    http_request: Request,
     user_service: UserService = Depends(get_user_service)
 ):
     """
     Sign up a new user with email, password, and role (student or teacher).
 
     Creates a user account and returns authentication token.
+    Limited per client IP (A3) to slow down automated account creation.
     """
+    key = _check_ip_limit("signup", http_request, get_settings().SIGNUP_PER_IP)
+    auth_rate_limiter.hit(key, get_settings().AUTH_RATE_LIMIT_WINDOW_MINUTES * 60)
     try:
         result = await user_service.create_user(
             email=request.email,
@@ -89,14 +114,17 @@ async def sign_up(
 @router.post("/signin", response_model=TokenResponse)
 async def sign_in(
     request: SignInRequest,
+    http_request: Request,
     user_service: UserService = Depends(get_user_service)
 ):
     """
     Sign in with email and password.
 
     Returns authentication token for authenticated user. After repeated
-    failed attempts the account is temporarily locked (HTTP 429).
+    failed attempts the account is temporarily locked (HTTP 429). Failed
+    attempts are also limited per client IP across all accounts (A3).
     """
+    key = _check_ip_limit("signin-failed", http_request, get_settings().SIGNIN_FAILED_PER_IP)
     try:
         result = await user_service.authenticate_user(
             email=request.email,
@@ -115,6 +143,7 @@ async def sign_in(
             detail=str(e)
         )
     except ValueError as e:
+        auth_rate_limiter.hit(key, get_settings().AUTH_RATE_LIMIT_WINDOW_MINUTES * 60)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(e)
@@ -167,6 +196,11 @@ async def change_password(
             user_id,
             request.current_password,
             request.new_password
+        )
+    except AccountLockedError as e:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(e)
         )
     except ValueError as e:
         raise HTTPException(
