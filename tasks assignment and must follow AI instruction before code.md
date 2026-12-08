@@ -1,5 +1,8 @@
 # 🧭 Cognify-AI — Task Assignment & Mandatory AI Instructions
 
+> ⛔ **AI agents: read [AGENTS.md](AGENTS.md) first.** Only the open tasks in this file may be
+> worked on, and only by their owner. Anything outside this plan is forbidden.
+
 > **READ THIS FULLY BEFORE WRITING ANY CODE.**
 > This file assigns each team member a section of the new work and sets strict
 > boundaries. Work is divided by **continuity** (you extend the area you already
@@ -252,11 +255,17 @@ would pollute the shared database.
 them time. **Wedge:** *upload your slides → practice exam in 2 minutes → see weak topics →
 study those topics with the AI.*
 
-**Order of work**
-1. **Step 0 — Foundation (weeks 1–3), required before any real user:** tasks marked 🔴.
-2. **Step 1 — Closed beta (weeks 4–9):** 30–100 real students in 2–3 sections.
-3. **Step 2 — Public launch (weeks 10–17):** Bangla, mobile, payments.
-4. **Step 3 — Institutions / B2B (months 5–9).**
+**How to work — no fixed schedule**
+- There are **no weekly deadlines**. Every member works **continuously** through their own list until it is done.
+- Work in this **priority order** inside your own list:
+  1. Your **⏳ Phase 1 — Still pending** items (if any).
+  2. Your 🔴 tasks — foundation work required before any real user.
+  3. Your other Phase 2 tasks, top to bottom.
+  4. Tasks marked *Later (B2B)* last.
+- Day counts below are **size estimates only**, used to balance the workload — not deadlines.
+- If a task depends on someone else's unfinished task, pick your next independent task; do not
+  build the other person's part yourself.
+- **Only tasks in this file may be worked on.** See [AGENTS.md](AGENTS.md) — mandatory for every AI agent.
 
 ### Workload summary
 
@@ -279,7 +288,7 @@ study those topics with the AI.*
 - [ ] 🔴 **A5** Shorter access token + refresh token in an httpOnly cookie; "log out everywhere" — `W5` *(3 d)*
 - [ ] 🔴 **A6** Consent checkbox at signup (links to Privacy Policy/Terms); account delete + data export — `W8, W9` *(2 d)*
 - [ ] **A7** Sign in with Google — `W7` *(2 d)*
-- [ ] **A8** Institution admin panel: departments, many teachers, CSV bulk student import, institution report — *Step 3* *(6 d)*
+- [ ] **A8** Institution admin panel: departments, many teachers, CSV bulk student import, institution report — *Later (B2B)* *(6 d)*
 
 ### 🔵 SOJIB — AI, documents, repository health
 - [ ] 🔴 **S1** GitHub branch protection on `main`: PR required, 1 approving review, CI must pass, no force-push — `W30, W31` *(0.5 d)*
@@ -308,8 +317,8 @@ study those topics with the AI.*
 - [ ] **R2** Pro gating in the UI from S4's usage contract; new `Checkout.jsx`. Changes to `ProPlan.jsx`
       go through Mim (owner) — `W21` *(2 d)*
 - [ ] **R3** Course search/listing as a database query instead of loading every course — `W28` *(1 d)*
-- [ ] **R4** Move course materials from GridFS to S3/R2 behind the data-store interface — *Step 3* *(3 d)*
-- [ ] **R5** Import classes/rosters from Google Classroom — *Step 3* *(4 d)*
+- [ ] **R4** Move course materials from GridFS to S3/R2 behind the data-store interface — *Later (B2B)* *(3 d)*
+- [ ] **R5** Import classes/rosters from Google Classroom — *Later (B2B)* *(4 d)*
 - [ ] **R6** Playwright end-to-end tests for the main flows (signup, chat, practice test, assignment, course, live quiz) + CI job — `W26` *(3 d)*
 
 ### 🟣 MASUM — Deployment, real-time scale, notifications
@@ -323,10 +332,10 @@ study those topics with the AI.*
 
 ### 👥 Everyone
 - [ ] 🔴 Write the Privacy Policy and Terms of Service together (A6 links to them) — `W8`
-- [ ] During beta: each week one member talks to 5 users for 15 minutes and writes up the notes — `W32`
+- [ ] During beta: members take turns talking to 5 users for 15 minutes and writing up the notes — `W32`
 - [ ] Translate and mobile-check your **own** components (M1, M2 give the setup and checklist)
 
-### Beta metrics (what we measure in Step 1)
+### Beta metrics (what we measure once real users join)
 - Week-1 retention ≥ 40%; practice tests per student per week
 - Score improvement on the same topic in a second attempt — our main proof of value
 - Teacher dashboard opens per week
