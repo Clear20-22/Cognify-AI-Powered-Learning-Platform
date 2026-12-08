@@ -263,7 +263,7 @@ Cognify incorporates enterprise-grade security features out of the box:
 - **JWT Authorization**: OAuth2 Password bearer token handling (`python-jose`).
 - **Role-Based Access Control**: `require_role(...)` dependency; forbidden actions return `403`. Teachers can only manage their own assignments and classrooms.
 - **Login Lockout**: 5 failed sign-ins lock the account for 10 minutes (`LOGIN_LOCKOUT_MINUTES`).
-- **Password Policy**: at least 6 characters, checked on sign-up and password change.
+- **Password Policy**: at least 8 characters with an uppercase letter, a lowercase letter and a digit (FR-AUTH-03), checked on sign-up and password change.
 - **NoSQL Injection Guard**: free-form user data (profile preferences) rejects keys starting with `$` or containing `.` (`reject_mongo_operators`).
 - **Path Traversal Defense**: Strict filename sanitization (`Path(file.filename).name`) on file uploads.
 - **OWASP Security Response Headers**: Automatically sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `X-XSS-Protection: 1; mode=block`, and `Strict-Transport-Security`.
