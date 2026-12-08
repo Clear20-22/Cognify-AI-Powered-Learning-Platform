@@ -63,16 +63,20 @@ def test_signup_cannot_self_register_as_admin(test_client):
     assert response.status_code == 422
 
 
-@pytest.mark.parametrize("weak", ["", "12345", "abcde"])
-def test_passwords_shorter_than_six_characters_rejected(test_client, weak):
+@pytest.mark.parametrize(
+    "weak",
+    ["", "Short1A", "simple", "alllowercase1", "ALLUPPERCASE1", "NoDigitsHere"],
+)
+def test_weak_passwords_rejected(test_client, weak):
+    """FR-AUTH-03: min 8 chars with an uppercase letter, a lowercase letter and a digit."""
     response = signup(test_client, "weak@test.com", password=weak)
     assert response.status_code == 422
-    assert "6 characters" in response.text
 
 
-def test_signup_accepts_six_character_password_without_character_rules(test_client):
-    response = signup(test_client, "simple-password@test.com", password="simple")
+def test_signup_accepts_password_meeting_policy(test_client):
+    response = signup(test_client, "strong-password@test.com", password="Strong123")
     assert response.status_code == 200
+
 
 
 def test_duplicate_email_rejected(test_client):
@@ -151,19 +155,19 @@ def test_change_password(test_client):
 
     weak = test_client.post(
         "/api/auth/change-password",
-        json={"current_password": PASSWORD, "new_password": "weak"},
+        json={"current_password": PASSWORD, "new_password": "weakpassword"},
         headers=headers
     )
     assert weak.status_code == 422
 
     ok = test_client.post(
         "/api/auth/change-password",
-        json={"current_password": PASSWORD, "new_password": "simple"},
+        json={"current_password": PASSWORD, "new_password": "NewSecure456"},
         headers=headers
     )
     assert ok.status_code == 204
     assert signin(test_client, "pw@test.com").status_code == 401
-    assert signin(test_client, "pw@test.com", "simple").status_code == 200
+    assert signin(test_client, "pw@test.com", "NewSecure456").status_code == 200
 
 
 # ---------------------------------------------------------------------------
