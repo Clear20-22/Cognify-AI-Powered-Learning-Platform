@@ -26,3 +26,7 @@ router.include_router(live_router)
 # Assignments (AKRAM)
 from app.api.v1 import assignments  # noqa: E402
 router.include_router(assignments.router, tags=["Assignments"])
+
+# ARIK — Pro subscription payments (R1).
+from app.api.v1 import payments  # noqa: E402
+router.include_router(payments.router, tags=["Payments"])

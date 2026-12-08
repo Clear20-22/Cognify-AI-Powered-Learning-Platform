@@ -23,6 +23,7 @@ class InMemoryDataStore(IDataStore):
         self.classroom_announcements: Dict[str, Dict[str, Any]] = {}
         self.submissions: Dict[str, Dict[str, Any]] = {}
         self.files: Dict[str, Dict[str, Any]] = {}
+        self.payments: Dict[str, Dict[str, Any]] = {}
     # User methods
     async def add_user(self, user_id: str, user_data: Dict[str, Any]) -> Dict[str, Any]:
         user_data["id"] = user_id
@@ -281,3 +282,33 @@ class InMemoryDataStore(IDataStore):
 
     async def delete_file(self, file_id: str) -> bool:
         return self.files.pop(file_id, None) is not None
+
+    # Payment methods (ARIK — R1)
+    async def add_payment(self, payment_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        data["id"] = payment_id
+        data["_id"] = payment_id
+        data["created_at"] = datetime.now().isoformat()
+        self.payments[payment_id] = data
+        return data
+
+    async def get_payment(self, payment_id: str) -> Optional[Dict[str, Any]]:
+        return self.payments.get(payment_id)
+
+    async def update_payment(self, payment_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        payment = self.payments.get(payment_id)
+        if payment is None:
+            return None
+        payment.update(updates)
+        payment["updated_at"] = datetime.now().isoformat()
+        return payment
+
+    async def transition_payment(
+        self, payment_id: str, expected_statuses: List[str], updates: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]:
+        payment = self.payments.get(payment_id)
+        if payment is None:
+            return None
+        if payment.get("status") in expected_statuses:
+            payment.update(updates)
+            payment["updated_at"] = datetime.now().isoformat()
+        return payment

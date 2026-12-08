@@ -313,7 +313,7 @@ study those topics with the AI.*
 - [ ] **M7** Accessibility pass (keyboard, contrast, screen-reader labels) — `W23` *(2 d)*
 
 ### 🟠 ARIK — Payments, courses, end-to-end testing
-- [ ] **R1** Pro subscription payments via bKash / SSLCommerz (new `payments` module + webhook) — `W21` *(5 d)*
+- [x] **R1** Pro subscription payments via bKash / SSLCommerz (new `payments` module + webhook) — `W21` *(5 d)*
 - [ ] **R2** Pro gating in the UI from S4's usage contract; new `Checkout.jsx`. Changes to `ProPlan.jsx`
       go through Mim (owner) — `W21` *(2 d)*
 - [ ] **R3** Course search/listing as a database query instead of loading every course — `W28` *(1 d)*
