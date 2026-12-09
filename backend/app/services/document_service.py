@@ -18,6 +18,7 @@ from app.core.config import get_settings
 
 # FR-DOC-03: below this many characters a file counts as having no extractable text
 MIN_EXTRACTED_CHARS = 10
+MAX_STORED_CHARS = 500000  # cap for stored text (and for stored per-page text)
 NO_TEXT_MESSAGE = (
     "No readable text found. This looks like a scanned or image-only file. "
     "Upload a text-based PDF/PPTX instead."
@@ -180,7 +181,8 @@ class DocumentService:
             
             # Extract text with progress reporting every 20 pages/slides
             print(f"Starting text extraction...")
-            extracted_text = extract_text_from_document(temp_file_path, purngre=20)
+            pages: List[str] = []
+            extracted_text = extract_text_from_document(temp_file_path, purngre=20, pages_out=pages)
             
             # FR-DOC-03: a scanned/image-only file yields no text -> Failed, not Completed
             if len((extracted_text or "").strip()) < MIN_EXTRACTED_CHARS:
@@ -199,12 +201,22 @@ class DocumentService:
             if len(extracted_text) > 500000:
                 print(f"Warning: Text truncated from {len(extracted_text)} to 500000 chars for storage")
             
+            # Keep per-page text (same total cap) so answers can cite page numbers (S5)
+            stored_pages: List[str] = []
+            used_chars = 0
+            for page_text in pages:
+                used_chars += len(page_text)
+                if used_chars > MAX_STORED_CHARS:
+                    break
+                stored_pages.append(page_text)
+
             # Update document with extracted text
             await self.db.documents.update_one(
                 {"id": doc_id},
                 {
                     "$set": {
                         "extracted_text": stored_text,
+                        "page_texts": stored_pages or None,
                         "page_count": page_count,
                         "processing_status": "completed",
                         "processed_at": datetime.now(),
@@ -343,6 +355,33 @@ class DocumentService:
         
         return None
     
+    async def get_document_passages(
+        self, doc_id: str, user_id: str, chunk_size: int = 4000
+    ) -> List[Dict[str, Any]]:
+        """
+        Text passages with their page/slide number: [{"page": 3, "text": "..."}].
+
+        Documents processed before S5 have no per-page text; their passages come from
+        the whole text with ``page`` = None (answers then cite the document only).
+        """
+        document = await self.get_document(doc_id, user_id)
+        if not document:
+            return []
+        if document.page_texts:
+            passages: List[Dict[str, Any]] = []
+            for number, text in enumerate(document.page_texts, start=1):
+                if not text.strip():
+                    continue
+                for chunk in prepare_text_for_llm(text, chunk_size):
+                    passages.append({"page": number, "text": chunk})
+            return passages
+        if not document.extracted_text:
+            return []
+        return [
+            {"page": None, "text": chunk}
+            for chunk in prepare_text_for_llm(document.extracted_text, chunk_size)
+        ]
+
     async def get_document_text_chunks(self, doc_id: str, user_id: str, chunk_size: int = 4000) -> List[str]:
         """
         Get document text split into chunks for LLM processing.

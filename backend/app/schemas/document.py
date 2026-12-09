@@ -54,11 +54,22 @@ class DocumentAskRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=1000)
 
 
+class Citation(BaseModel):
+    """Where in the document an answer came from (S5)."""
+
+    document_id: str
+    document: str = Field(description="Document file name")
+    page: Optional[int] = Field(None, description="Page (PDF) or slide (PPTX) number; null if unknown")
+    unit: str = Field("page", description="'page' or 'slide'")
+    excerpt: str
+
+
 class DocumentAskResponse(BaseModel):
     """Answer grounded in the document's text."""
 
     success: bool
     answer: str
+    citations: list[Citation] = Field(default_factory=list)
     grounded: bool = Field(description="False when the document had nothing relevant to the question")
 
 
