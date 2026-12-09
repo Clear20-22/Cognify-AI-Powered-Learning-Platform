@@ -4,10 +4,19 @@ User Service - Handles user-related operations
 
 import hmac
 import logging
+import smtplib
+import asyncio
+from email.message import EmailMessage
 from typing import Optional, Dict, Any, List
 from datetime import datetime, timedelta
 from app.core.config import get_settings
-from app.core.security import hash_password, verify_password, create_access_token
+from app.core.security import (
+    hash_password,
+    verify_password,
+    create_access_token,
+    create_url_token,
+    hash_url_token,
+)
 from app.core.utils import generate_uuid, sanitize_dict
 from app.db.base import MongoDataStore
 from app.models.user import UserRole
@@ -21,6 +30,8 @@ PRIVATE_USER_FIELDS = [
     "failed_login_attempts",
     "first_failed_login_at",
     "locked_until",
+    "email_verification_token_hash",
+    "password_reset_token_hash",
 ]
 
 INVALID_CREDENTIALS_MESSAGE = "Invalid email or password"
@@ -82,9 +93,131 @@ class UserService:
     def __init__(self, data_store: MongoDataStore):
         self.data_store = data_store
 
+    async def _send_email(self, recipient: str, subject: str, body: str) -> None:
+        """Send an email through the configured SMTP server."""
+        settings = get_settings()
+        if not settings.SMTP_HOST or not settings.SMTP_FROM:
+            logger.warning("SMTP is not configured; email delivery was skipped")
+            return
+        await asyncio.to_thread(
+            self._send_email_sync,
+            recipient,
+            subject,
+            body,
+        )
+
+    def _send_email_sync(self, recipient: str, subject: str, body: str) -> None:
+        """Run blocking SMTP delivery in a worker thread."""
+        settings = get_settings()
+        message = EmailMessage()
+        message["Subject"] = subject
+        message["From"] = settings.SMTP_FROM
+        message["To"] = recipient
+        message.set_content(body)
+
+        try:
+            with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as smtp:
+                if settings.SMTP_USE_TLS:
+                    smtp.starttls()
+                if settings.SMTP_USER:
+                    smtp.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+                smtp.send_message(message)
+        except (smtplib.SMTPException, OSError) as exc:
+            logger.error("Failed to send authentication email: %s", exc)
+
     def _build_token(self, user_id: str, email: str, role: UserRole) -> str:
         """Create a JWT carrying the user identifier and role (FR-AUTH-06)."""
         return create_access_token(data={"sub": user_id, "email": email, "role": role.value})
+
+    async def issue_email_verification(self, user_id: str, email: str) -> str:
+        """Create and email a time-limited verification token (A1)."""
+        token = create_url_token()
+        expires = datetime.now() + timedelta(
+            minutes=get_settings().EMAIL_VERIFICATION_TOKEN_MINUTES
+        )
+        await self.data_store.update_user(
+            user_id,
+            {
+                "email_verification_token_hash": hash_url_token(token),
+                "email_verification_expires_at": expires.isoformat(),
+            },
+        )
+        link = f"{get_settings().FRONTEND_URL.rstrip('/')}/verify-email?token={token}"
+        await self._send_email(
+            email,
+            "Verify your Cognify email",
+            f"Verify your Cognify account by opening this link:\n\n{link}\n",
+        )
+        return token
+
+    async def verify_email(self, token: str) -> bool:
+        """Verify an account if the supplied token is valid and unexpired (A1)."""
+        token_hash = hash_url_token(token)
+        now = datetime.now()
+        for user in await self.data_store.list_users(limit=10000):
+            if hmac.compare_digest(user.get("email_verification_token_hash") or "", token_hash):
+                expires = _parse_time(user.get("email_verification_expires_at"))
+                if expires and expires > now:
+                    user_id = str(user.get("id") or user.get("_id"))
+                    await self.data_store.update_user(
+                        user_id,
+                        {
+                            "email_verified": True,
+                            "email_verification_token_hash": None,
+                            "email_verification_expires_at": None,
+                        },
+                    )
+                    return True
+                return False
+        return False
+
+    async def request_password_reset(self, email: str) -> None:
+        """Issue a reset token without revealing whether the account exists (A1)."""
+        user = await self.data_store.get_user_by_email(email)
+        if not user:
+            return
+        token = create_url_token()
+        expires = datetime.now() + timedelta(
+            minutes=get_settings().PASSWORD_RESET_TOKEN_MINUTES
+        )
+        user_id = str(user.get("id") or user.get("_id"))
+        await self.data_store.update_user(
+            user_id,
+            {
+                "password_reset_token_hash": hash_url_token(token),
+                "password_reset_expires_at": expires.isoformat(),
+            },
+        )
+        link = f"{get_settings().FRONTEND_URL.rstrip('/')}/reset-password?token={token}"
+        await self._send_email(
+            email,
+            "Reset your Cognify password",
+            f"Reset your Cognify password by opening this link:\n\n{link}\n",
+        )
+
+    async def reset_password(self, token: str, new_password: str) -> bool:
+        """Reset a password with a valid, unexpired token (A1)."""
+        token_hash = hash_url_token(token)
+        now = datetime.now()
+        for user in await self.data_store.list_users(limit=10000):
+            if hmac.compare_digest(user.get("password_reset_token_hash") or "", token_hash):
+                expires = _parse_time(user.get("password_reset_expires_at"))
+                if expires and expires > now:
+                    user_id = str(user.get("id") or user.get("_id"))
+                    await self.data_store.update_user(
+                        user_id,
+                        {
+                            "hashed_password": hash_password(new_password),
+                            "password_reset_token_hash": None,
+                            "password_reset_expires_at": None,
+                            "failed_login_attempts": 0,
+                            "first_failed_login_at": None,
+                            "locked_until": None,
+                        },
+                    )
+                    return True
+                return False
+        return False
 
     def _safe(self, user: Dict[str, Any]) -> Dict[str, Any]:
         """Strip private fields and normalise the role."""
@@ -148,12 +281,16 @@ class UserService:
                 "role": UserRole(role).value,
                 "created_at": datetime.now().isoformat(),
                 "is_active": True,
+                "email_verified": False,
+                "email_verification_token_hash": None,
+                "email_verification_expires_at": None,
                 "teacher_request": teacher_request,
                 "preferences": {},
                 "learning_stats": {}
             }
 
             user = await self.data_store.add_user(user_id, user_data)
+            await self.issue_email_verification(user_id, email)
 
             # Create access token
             access_token = self._build_token(user_id, email, UserRole(role))
@@ -209,6 +346,8 @@ class UserService:
             # Checked only after the password, so it doesn't reveal which accounts exist
             if not user.get("is_active", True):
                 raise AccountDisabledError("This account has been deactivated. Contact an administrator.")
+            if get_settings().EMAIL_VERIFICATION_REQUIRED and not user.get("email_verified", True):
+                raise ValueError("Please verify your email address before signing in")
 
             updates = {}
             if user.get("failed_login_attempts") or user.get("locked_until"):

@@ -13,6 +13,9 @@ from app.schemas.auth import (
     CurrentUserResponse,
     ProfileUpdateRequest,
     ChangePasswordRequest,
+    PasswordResetRequest,
+    PasswordResetConfirmRequest,
+    EmailVerificationConfirmRequest,
 )
 from app.services.user_service import UserService, AccountLockedError, AccountDisabledError
 from app.api.deps import get_user_service, get_current_active_user
@@ -211,3 +214,66 @@ async def change_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
+
+
+@router.post("/password-reset/request")
+async def request_password_reset(
+    request: PasswordResetRequest,
+    http_request: Request,
+    user_service: UserService = Depends(get_user_service)
+):
+    """Request a password-reset email (A1). The response is intentionally non-specific."""
+    key = _check_ip_limit("password-reset-request", http_request, 5)
+    auth_rate_limiter.hit(key, get_settings().AUTH_RATE_LIMIT_WINDOW_MINUTES * 60)
+    await user_service.request_password_reset(request.email)
+    return {"message": "If this email is registered, a password-reset link has been sent."}
+
+
+@router.post("/password-reset/confirm")
+async def confirm_password_reset(
+    request: PasswordResetConfirmRequest,
+    http_request: Request,
+    user_service: UserService = Depends(get_user_service)
+):
+    """Set a new password using a valid, unexpired reset token (A1)."""
+    key = _check_ip_limit("password-reset-confirm", http_request, 10)
+    auth_rate_limiter.hit(key, get_settings().AUTH_RATE_LIMIT_WINDOW_MINUTES * 60)
+    changed = await user_service.reset_password(request.token, request.new_password)
+    if not changed:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password reset link is invalid or has expired.",
+        )
+    return {"message": "Password updated successfully."}
+
+
+@router.post("/email-verification/resend")
+async def resend_email_verification(
+    http_request: Request,
+    current_user: dict = Depends(get_current_active_user),
+    user_service: UserService = Depends(get_user_service)
+):
+    """Send a fresh verification link to the authenticated user (A1)."""
+    key = _check_ip_limit("email-verification-resend", http_request, 5)
+    auth_rate_limiter.hit(key, get_settings().AUTH_RATE_LIMIT_WINDOW_MINUTES * 60)
+    user_id = str(current_user.get("id") or current_user.get("_id"))
+    await user_service.issue_email_verification(user_id, current_user["email"])
+    return {"message": "Verification email sent."}
+
+
+@router.post("/email-verification/confirm")
+async def confirm_email_verification(
+    request: EmailVerificationConfirmRequest,
+    http_request: Request,
+    user_service: UserService = Depends(get_user_service)
+):
+    """Verify an account using the token in the signup email (A1)."""
+    key = _check_ip_limit("email-verification-confirm", http_request, 10)
+    auth_rate_limiter.hit(key, get_settings().AUTH_RATE_LIMIT_WINDOW_MINUTES * 60)
+    verified = await user_service.verify_email(request.token)
+    if not verified:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email verification link is invalid or has expired.",
+        )
+    return {"message": "Email verified successfully."}

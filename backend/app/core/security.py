@@ -5,6 +5,8 @@ Password hashing, JWT token generation, and authentication helpers
 
 import logging
 import re
+import hashlib
+import secrets
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any
 from jose import JWTError, jwt
@@ -25,6 +27,16 @@ PASSWORD_POLICY_MESSAGE = (
     "Password must be at least 8 characters and include an uppercase letter, "
     "a lowercase letter, and a digit"
 )
+
+
+def create_url_token() -> str:
+    """Create a cryptographically secure, URL-safe token for email actions."""
+    return secrets.token_urlsafe(32)
+
+
+def hash_url_token(token: str) -> str:
+    """Hash an email-action token before storing it in the database."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def validate_password_strength(password: str) -> str:

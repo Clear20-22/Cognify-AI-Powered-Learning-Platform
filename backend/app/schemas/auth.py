@@ -136,3 +136,21 @@ class ChangePasswordRequest(BaseModel):
     @classmethod
     def check_new_password(cls, value: str) -> str:
         return validate_password_strength(value)
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirmRequest(BaseModel):
+    token: str = Field(..., min_length=32, max_length=256)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def check_new_password(cls, value: str) -> str:
+        return validate_password_strength(value)
+
+
+class EmailVerificationConfirmRequest(BaseModel):
+    token: str = Field(..., min_length=32, max_length=256)
