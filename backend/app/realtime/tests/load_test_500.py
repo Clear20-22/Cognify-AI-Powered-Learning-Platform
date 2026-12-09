@@ -1,0 +1,167 @@
+"""Measure a 500-student live room against a deployed staging backend."""
+
+import argparse
+import asyncio
+import json
+import os
+import statistics
+import time
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
+
+import websockets
+
+
+STUDENT_COUNT = 500
+QUIZ = {
+    "title": "Cognify 500-student load test",
+    "questions": [{
+        "question": "Select the correct option.",
+        "options": ["Correct", "Incorrect"],
+        "correct_answer": 0,
+        "time_limit_seconds": 60,
+    }],
+}
+
+
+def _api_request(url, token, body=None, timeout=30):
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    request = Request(url, data=data, headers={
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }, method="POST" if body is not None else "GET")
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read())
+    except HTTPError as exc:
+        raise RuntimeError(f"API request failed with HTTP {exc.code}") from exc
+    except URLError as exc:
+        raise RuntimeError("API request could not reach the staging service") from exc
+
+
+async def _api_request_async(*args, **kwargs):
+    return await asyncio.to_thread(_api_request, *args, **kwargs)
+
+
+def _percentile(samples, percentile):
+    ordered = sorted(samples)
+    index = min(len(ordered) - 1, round((len(ordered) - 1) * percentile))
+    return ordered[index]
+
+
+def _load_tokens(path):
+    tokens = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(tokens, list) or len(tokens) != STUDENT_COUNT:
+        raise ValueError(f"Token file must contain exactly {STUDENT_COUNT} student tokens")
+    if any(not isinstance(token, str) or not token.strip() for token in tokens):
+        raise ValueError("Token file contains an empty or invalid token")
+    if len(set(tokens)) != STUDENT_COUNT:
+        raise ValueError("Token file must contain distinct student tokens")
+    return tokens
+
+
+async def run(base_url, teacher_token, student_tokens, concurrency, timeout):
+    parsed = urlparse(base_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.path not in {"", "/"}:
+        raise ValueError("Base URL must be an HTTP(S) origin without a path")
+    api_base = f"{parsed.scheme}://{parsed.netloc}/api/live"
+    ws_scheme = "wss" if parsed.scheme == "https" else "ws"
+    ws_url = f"{ws_scheme}://{parsed.netloc}/ws/live"
+    session = None
+    sockets = []
+    try:
+        session = await _api_request_async(
+            f"{api_base}/sessions", teacher_token, QUIZ, timeout
+        )
+        room_code = session["room_code"]
+        semaphore = asyncio.Semaphore(concurrency)
+
+        async def connect(token):
+            async with semaphore:
+                started = time.perf_counter()
+                socket = await websockets.connect(
+                    f"{ws_url}/{room_code}", open_timeout=timeout,
+                    close_timeout=2, max_size=2**20,
+                )
+                await socket.send(json.dumps({"type": "authenticate", "token": token}))
+                message = json.loads(await asyncio.wait_for(socket.recv(), timeout))
+                if message.get("type") != "state":
+                    await socket.close()
+                    raise RuntimeError(f"Socket authentication failed: {message.get('code', 'unknown')}")
+                sockets.append(socket)
+                return (time.perf_counter() - started) * 1000
+
+        connect_started = time.perf_counter()
+        results = await asyncio.gather(
+            *(connect(token) for token in student_tokens), return_exceptions=True
+        )
+        failures = [result for result in results if isinstance(result, Exception)]
+        latencies = [result for result in results if isinstance(result, (int, float))]
+        connect_seconds = time.perf_counter() - connect_started
+        if failures:
+            kinds = ", ".join(sorted({type(error).__name__ for error in failures}))
+            raise RuntimeError(f"{len(failures)} of {STUDENT_COUNT} students failed to connect ({kinds})")
+
+        room = await _api_request_async(
+            f"{api_base}/sessions/{room_code}", teacher_token, timeout=timeout
+        )
+        if room.get("participant_count") != STUDENT_COUNT:
+            raise RuntimeError(
+                f"Expected {STUDENT_COUNT} distinct participants; server reported "
+                f"{room.get('participant_count')}"
+            )
+
+        started = time.perf_counter()
+        await _api_request_async(
+            f"{api_base}/sessions/{room_code}/advance", teacher_token, {}, timeout
+        )
+
+        async def wait_for_active_question(socket):
+            while True:
+                message = json.loads(await asyncio.wait_for(socket.recv(), timeout))
+                state = message.get("session", {})
+                if message.get("type") == "state" and state.get("status") == "active":
+                    return
+                if message.get("type") == "error":
+                    raise RuntimeError(f"Live room broadcast failed: {message.get('code', 'unknown')}")
+
+        await asyncio.gather(*(wait_for_active_question(socket) for socket in sockets))
+        broadcast_seconds = time.perf_counter() - started
+
+        print(f"Connected students: {len(sockets)}/{STUDENT_COUNT}")
+        print(f"Connect wall time: {connect_seconds:.3f}s")
+        print(f"Connect latency p50: {statistics.median(latencies):.1f}ms")
+        print(f"Connect latency p95: {_percentile(latencies, 0.95):.1f}ms")
+        print(f"Question broadcast to all clients: {broadcast_seconds:.3f}s")
+    finally:
+        await asyncio.gather(*(socket.close() for socket in sockets), return_exceptions=True)
+        if session is not None:
+            try:
+                await _api_request_async(
+                    f"{api_base}/sessions/{session['room_code']}/end",
+                    teacher_token, {}, timeout,
+                )
+            except Exception as exc:
+                print(f"Cleanup warning: room may need manual closure ({type(exc).__name__})")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-url", required=True, help="Staging backend origin, e.g. https://api.example.com")
+    parser.add_argument("--students-file", required=True, help="JSON file containing 500 distinct student JWTs")
+    parser.add_argument("--concurrency", type=int, default=50)
+    parser.add_argument("--timeout", type=int, default=30)
+    args = parser.parse_args()
+    if args.concurrency < 1 or args.timeout < 1:
+        parser.error("--concurrency and --timeout must be positive")
+    teacher_token = os.getenv("LIVE_LOAD_TEACHER_TOKEN")
+    if not teacher_token:
+        parser.error("Set LIVE_LOAD_TEACHER_TOKEN in the environment")
+    student_tokens = _load_tokens(args.students_file)
+    asyncio.run(run(args.base_url, teacher_token, student_tokens, args.concurrency, args.timeout))
+
+
+if __name__ == "__main__":
+    main()

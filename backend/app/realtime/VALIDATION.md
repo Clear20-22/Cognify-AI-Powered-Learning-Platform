@@ -54,6 +54,27 @@ The full suite ran with process-local `DEBUG=false`, `MONGODB_URI=""`,
 `GROQ_API_KEY=""` and `GEMINI_API_KEY=""`. This also avoids a host-level
 `DEBUG=release` value preventing settings validation.
 
+## N4 — 500-student staging load test
+
+Run the dedicated harness only against staging and with 500 distinct test
+student accounts. Store their JWTs as a JSON array in an ignored local file;
+provide the teacher JWT through `LIVE_LOAD_TEACHER_TOKEN`. Never use learner
+tokens or commit either credential source.
+
+```powershell
+$env:LIVE_LOAD_TEACHER_TOKEN = "<staging teacher token>"
+python backend/app/realtime/tests/load_test_500.py `
+  --base-url https://<staging-api-origin> `
+  --students-file .\session-files\staging-student-tokens.json
+```
+
+The harness creates and ends its own one-question room, checks that all 500
+distinct students joined, and reports connection wall time, p50/p95 connect
+latency, and time for every client to receive the first question. Do not copy
+sample or local-only timings into the beta report as production results. A real
+staging URL and test-account tokens are not available in this checkout, so no
+500-client measurements have been recorded yet.
+
 Reproduce from the repository root:
 
 ```powershell
