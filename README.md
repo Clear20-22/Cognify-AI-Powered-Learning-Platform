@@ -185,10 +185,15 @@ MONGODB_URI=mongodb://localhost:27017
 DATABASE_NAME=cognify_db
 SECRET_KEY=change-me-to-a-long-random-string
 ADMIN_EMAILS=you@example.com
+TEACHER_INVITE_CODES=CAMPUS-2026        # optional, comma-separated
 ```
 
 > 👤 **Roles:** sign-up offers *Student* or *Teacher*. Admins cannot self-register: an email
 > listed in `ADMIN_EMAILS` becomes Admin when it signs up (or on its next sign-in).
+> A *Teacher* sign-up becomes a teacher straight away only with a valid code from
+> `TEACHER_INVITE_CODES`; otherwise the account is a student with a pending request until an
+> admin approves it on the Admin page. For local demos, `TEACHER_SIGNUP_REQUIRES_APPROVAL=false`
+> turns the approval off.
 
 > ⚠️ The database key is **`MONGODB_URI`** (not `MONGODB_URL`). With a wrong name the app
 > silently falls back to the in-memory store and loses all data on restart.
