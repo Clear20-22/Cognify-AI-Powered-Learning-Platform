@@ -543,6 +543,14 @@ class ApiService {
     });
   }
 
+  // Akram: approve or decline a pending teacher sign-up (A4)
+  async decideTeacherRequest(userId, approve) {
+    return this.adminRequest(`/${userId}/teacher-request`, {
+      method: 'PATCH',
+      body: JSON.stringify({ approve })
+    });
+  }
+
   invalidateSession() {
     window.dispatchEvent(new Event('cognify:session-expired'));
   }
