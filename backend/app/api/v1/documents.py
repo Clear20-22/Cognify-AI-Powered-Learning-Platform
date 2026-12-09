@@ -545,7 +545,7 @@ async def submit_quiz(
         )
         
         # Save to the data store (works with MongoDB and the in-memory store)
-        await data_store.add_quiz_attempt(quiz_attempt.model_dump())
+        await data_store.add_document_quiz_attempt(quiz_attempt.model_dump())
         
         logger.info(f"Quiz attempt saved: {attempt_id}")
         
@@ -590,7 +590,7 @@ async def get_latest_quiz_attempt(
             raise HTTPException(status_code=404, detail="Document not found")
         
         # Get latest attempt
-        attempt_data = await data_store.get_latest_quiz_attempt(doc_id, effective_user_id)
+        attempt_data = await data_store.get_latest_document_quiz_attempt(doc_id, effective_user_id)
         
         if not attempt_data:
             logger.info(f"No quiz attempt found for doc: {doc_id}, user: {effective_user_id}")

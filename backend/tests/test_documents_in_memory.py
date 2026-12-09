@@ -129,7 +129,7 @@ async def test_list_documents_is_newest_first_and_per_user():
 async def test_latest_quiz_attempt_picks_the_newest():
     store = InMemoryDataStore()
     for i in (1, 3, 2):
-        await store.add_quiz_attempt({"id": f"a{i}", "document_id": "d1", "user_id": "u1",
+        await store.add_document_quiz_attempt({"id": f"a{i}", "document_id": "d1", "user_id": "u1",
                                       "created_at": datetime(2026, 1, i)})
-    assert (await store.get_latest_quiz_attempt("d1", "u1"))["id"] == "a3"
-    assert await store.get_latest_quiz_attempt("d1", "u2") is None
+    assert (await store.get_latest_document_quiz_attempt("d1", "u1"))["id"] == "a3"
+    assert await store.get_latest_document_quiz_attempt("d1", "u2") is None
