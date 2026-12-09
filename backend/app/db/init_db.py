@@ -3,6 +3,7 @@ In-Memory Data Store
 Fallback storage implementing IDataStore contract when MongoDB is unavailable.
 """
 
+import uuid
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 from app.db.base import IDataStore
@@ -24,6 +25,9 @@ class InMemoryDataStore(IDataStore):
         self.submissions: Dict[str, Dict[str, Any]] = {}
         self.files: Dict[str, Dict[str, Any]] = {}
         self.ai_usage: Dict[str, Dict[str, Any]] = {}
+        self.documents: Dict[str, Dict[str, Any]] = {}
+        self.document_files: Dict[str, bytes] = {}
+        self.quiz_attempts: List[Dict[str, Any]] = []
     # User methods
     async def add_user(self, user_id: str, user_data: Dict[str, Any]) -> Dict[str, Any]:
         user_data["id"] = user_id
@@ -299,3 +303,59 @@ class InMemoryDataStore(IDataStore):
 
     async def get_ai_usage(self, user_id: str, day: str) -> Dict[str, Any]:
         return dict(self.ai_usage.get(f"{user_id}:{day}", {}))
+
+    # Documents (SOJIB - issue #12)
+    async def add_document(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        self.documents[data["id"]] = dict(data)
+        return data
+
+    async def get_document(self, doc_id: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        doc = self.documents.get(doc_id)
+        if doc is None or (user_id is not None and doc.get("user_id") != user_id):
+            return None
+        return dict(doc)
+
+    async def list_documents(self, user_id: str, limit: int = 100) -> List[Dict[str, Any]]:
+        mine = [dict(d) for d in self.documents.values() if d.get("user_id") == user_id]
+        mine.sort(key=lambda d: d.get("created_at") or "", reverse=True)
+        return mine[:limit]
+
+    async def update_document(self, doc_id: str, updates: Dict[str, Any]) -> None:
+        doc = self.documents.get(doc_id)
+        if doc is None:
+            return
+        for key, value in updates.items():
+            *parents, leaf = key.split(".")
+            target = doc
+            for part in parents:
+                if not isinstance(target.get(part), dict):
+                    target[part] = {}
+                target = target[part]
+            target[leaf] = value
+
+    async def delete_document(self, doc_id: str, user_id: str) -> bool:
+        doc = self.documents.get(doc_id)
+        if doc is None or doc.get("user_id") != user_id:
+            return False
+        del self.documents[doc_id]
+        return True
+
+    async def store_document_file(self, filename: str, data: bytes, metadata: Dict[str, Any]) -> str:
+        file_id = f"docfile_{uuid.uuid4().hex}"
+        self.document_files[file_id] = bytes(data)
+        return file_id
+
+    async def read_document_file(self, file_id: str) -> Optional[bytes]:
+        return self.document_files.get(file_id)
+
+    async def delete_document_file(self, file_id: str) -> bool:
+        return self.document_files.pop(file_id, None) is not None
+
+    async def add_quiz_attempt(self, data: Dict[str, Any]) -> None:
+        self.quiz_attempts.append(dict(data))
+
+    async def get_latest_quiz_attempt(self, doc_id: str, user_id: str) -> Optional[Dict[str, Any]]:
+        mine = [a for a in self.quiz_attempts if a.get("document_id") == doc_id and a.get("user_id") == user_id]
+        if not mine:
+            return None
+        return dict(max(mine, key=lambda a: a.get("created_at") or ""))

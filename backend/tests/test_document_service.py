@@ -2,51 +2,49 @@
 
 import io
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
+from app.db.init_db import InMemoryDataStore
 from app.services import document_service
 from app.services.document_service import DocumentService, NO_TEXT_MESSAGE
 
 
-def _service(doc):
-    store = MagicMock()
-    db = store.db
-    db.documents.find_one = AsyncMock(return_value=doc)
-    db.documents.update_one = AsyncMock()
+async def _service(doc):
+    """DocumentService on the real in-memory store, with the record and its file saved."""
+    store = InMemoryDataStore()
     svc = DocumentService(store)
-    stream = MagicMock()
-    stream.read = AsyncMock(side_effect=[b"%PDF", b""])
-    svc.fs = MagicMock()
-    svc.fs.open_download_stream = AsyncMock(return_value=stream)
-    return svc, db
+    file_id = await store.store_document_file(doc.get("filename", "x.pdf"), b"%PDF-1.4", {})
+    record = {"user_id": "u1", "file_size": 8, "created_at": "2026-01-01", "gridfs_id": file_id, **doc}
+    await store.add_document(record)
+    return svc, store
 
 
-def _final_set(db):
-    return db.documents.update_one.await_args_list[-1].args[1]["$set"]
+async def _saved(store, doc_id="d1"):
+    return await store.get_document(doc_id)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("text", ["", "   \n\t ", "ab"])
 async def test_no_text_marks_failed(text):
-    svc, db = _service({"id": "d1", "file_type": "pdf", "filename": "scan.pdf"})
+    svc, store = await _service({"id": "d1", "file_type": "pdf", "filename": "scan.pdf"})
     with patch.object(document_service, "extract_text_from_document", return_value=text):
-        await svc._process_document("d1", "gfs1")
-    result = _final_set(db)
-    assert result["processing_status"] == "failed"
-    assert result["metadata.error"] == NO_TEXT_MESSAGE
-    assert result["metadata.error_type"] == "NoExtractableTextError"
-    assert "extracted_text" not in result
+        await svc._process_document("d1", (await _saved(store))["gridfs_id"])
+    doc = await _saved(store)
+    assert doc["processing_status"] == "failed"
+    assert doc["metadata"]["error"] == NO_TEXT_MESSAGE
+    assert doc["metadata"]["error_type"] == "NoExtractableTextError"
+    assert not doc.get("extracted_text")
 
 
 @pytest.mark.asyncio
 async def test_text_still_completes():
-    svc, db = _service({"id": "d1", "file_type": "pdf", "filename": "ok.pdf"})
+    svc, store = await _service({"id": "d1", "file_type": "pdf", "filename": "ok.pdf"})
     with patch.object(document_service, "extract_text_from_document",
                       return_value="Real lecture content about algorithms."):
-        await svc._process_document("d1", "gfs1")
-    result = _final_set(db)
-    assert result["processing_status"] == "completed"
-    assert result["extracted_text"].startswith("Real lecture")
+        await svc._process_document("d1", (await _saved(store))["gridfs_id"])
+    doc = await _saved(store)
+    assert doc["processing_status"] == "completed"
+    assert doc["extracted_text"].startswith("Real lecture")
 
 
 def test_upload_limit_comes_from_single_setting(test_client, monkeypatch):

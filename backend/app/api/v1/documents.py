@@ -10,7 +10,9 @@ import os
 import uuid
 from datetime import datetime
 
-from app.api.deps import get_document_service, get_ai_service, get_current_user, get_usage_service
+from app.api.deps import (
+    get_document_service, get_ai_service, get_current_user, get_usage_service, get_data_store,
+)
 from app.api.v1.usage import quota_exceeded_http
 from app.services.usage_service import AIQuotaExceededError, UsageService
 from app.schemas.document import (
@@ -34,7 +36,6 @@ from app.services.ai_service import (
     enforce_ai_rate_limit,
 )
 from app.models.quiz_attempt import QuizAttempt
-from app.database import Database
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/documents")
@@ -485,7 +486,8 @@ async def submit_quiz(
     request: QuizSubmitRequest,
     user_id: Optional[str] = Query(None),
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
-    doc_service: DocumentService = Depends(get_document_service)
+    doc_service: DocumentService = Depends(get_document_service),
+    data_store=Depends(get_data_store),
 ):
     """
     Submit quiz answers and save the attempt.
@@ -542,9 +544,8 @@ async def submit_quiz(
             created_at=datetime.now()
         )
         
-        # Save to database
-        db = Database.get_db()
-        await db.quiz_attempts.insert_one(quiz_attempt.model_dump())
+        # Save to the data store (works with MongoDB and the in-memory store)
+        await data_store.add_quiz_attempt(quiz_attempt.model_dump())
         
         logger.info(f"Quiz attempt saved: {attempt_id}")
         
@@ -564,7 +565,8 @@ async def get_latest_quiz_attempt(
     doc_id: str,
     user_id: Optional[str] = Query(None),
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
-    doc_service: DocumentService = Depends(get_document_service)
+    doc_service: DocumentService = Depends(get_document_service),
+    data_store=Depends(get_data_store),
 ):
     """
     Get the latest quiz attempt for a document.
@@ -588,11 +590,7 @@ async def get_latest_quiz_attempt(
             raise HTTPException(status_code=404, detail="Document not found")
         
         # Get latest attempt
-        db = Database.get_db()
-        attempt_data = await db.quiz_attempts.find_one(
-            {"document_id": doc_id, "user_id": effective_user_id},
-            sort=[("created_at", -1)]
-        )
+        attempt_data = await data_store.get_latest_quiz_attempt(doc_id, effective_user_id)
         
         if not attempt_data:
             logger.info(f"No quiz attempt found for doc: {doc_id}, user: {effective_user_id}")

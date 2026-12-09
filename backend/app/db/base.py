@@ -175,6 +175,40 @@ class IDataStore(ABC):
     @abstractmethod
     async def get_ai_usage(self, user_id: str, day: str) -> Dict[str, Any]: ...
 
+    # Documents (SOJIB - issue #12): records, file bytes and quiz attempts that work on
+    # every store, so the documents module does not need MongoDB/GridFS directly
+    @abstractmethod
+    async def add_document(self, data: Dict[str, Any]) -> Dict[str, Any]: ...
+
+    @abstractmethod
+    async def get_document(self, doc_id: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def list_documents(self, user_id: str, limit: int = 100) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def update_document(self, doc_id: str, updates: Dict[str, Any]) -> None:
+        """Set fields on a document; keys may be dotted ("metadata.error")."""
+
+    @abstractmethod
+    async def delete_document(self, doc_id: str, user_id: str) -> bool: ...
+
+    @abstractmethod
+    async def store_document_file(self, filename: str, data: bytes, metadata: Dict[str, Any]) -> str:
+        """Save the uploaded file's bytes; returns the id to keep on the document record."""
+
+    @abstractmethod
+    async def read_document_file(self, file_id: str) -> Optional[bytes]: ...
+
+    @abstractmethod
+    async def delete_document_file(self, file_id: str) -> bool: ...
+
+    @abstractmethod
+    async def add_quiz_attempt(self, data: Dict[str, Any]) -> None: ...
+
+    @abstractmethod
+    async def get_latest_quiz_attempt(self, doc_id: str, user_id: str) -> Optional[Dict[str, Any]]: ...
+
 
 class BaseRepository:
     """Base repository for data access operations"""
@@ -423,3 +457,49 @@ class MongoDataStore(BaseRepository, IDataStore):
     async def get_ai_usage(self, user_id: str, day: str) -> Dict[str, Any]:
         doc = await self.db.ai_usage.find_one({"_id": f"{user_id}:{day}"})
         return dict(doc) if doc else {}
+
+    # Documents (SOJIB - issue #12). Same collections, GridFS ids and record shape as before.
+    async def add_document(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        await self.db.documents.insert_one(dict(data))
+        return data
+
+    async def get_document(self, doc_id: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        query = {"id": doc_id} if user_id is None else {"id": doc_id, "user_id": user_id}
+        return await self.db.documents.find_one(query)
+
+    async def list_documents(self, user_id: str, limit: int = 100) -> List[Dict[str, Any]]:
+        cursor = self.db.documents.find({"user_id": user_id}).sort("created_at", -1)
+        return await cursor.to_list(length=limit)
+
+    async def update_document(self, doc_id: str, updates: Dict[str, Any]) -> None:
+        await self.db.documents.update_one({"id": doc_id}, {"$set": updates})
+
+    async def delete_document(self, doc_id: str, user_id: str) -> bool:
+        result = await self.db.documents.delete_one({"id": doc_id, "user_id": user_id})
+        return result.deleted_count > 0
+
+    async def store_document_file(self, filename: str, data: bytes, metadata: Dict[str, Any]) -> str:
+        file_id = await self.fs.upload_from_stream(filename=filename, source=data, metadata=metadata)
+        return str(file_id)
+
+    async def read_document_file(self, file_id: str) -> Optional[bytes]:
+        try:
+            grid_out = await self.fs.open_download_stream(ObjectId(file_id))
+            return await grid_out.read()
+        except Exception:
+            return None
+
+    async def delete_document_file(self, file_id: str) -> bool:
+        try:
+            await self.fs.delete(ObjectId(file_id))
+            return True
+        except Exception:
+            return False
+
+    async def add_quiz_attempt(self, data: Dict[str, Any]) -> None:
+        await self.db.quiz_attempts.insert_one(dict(data))
+
+    async def get_latest_quiz_attempt(self, doc_id: str, user_id: str) -> Optional[Dict[str, Any]]:
+        return await self.db.quiz_attempts.find_one(
+            {"document_id": doc_id, "user_id": user_id}, sort=[("created_at", -1)]
+        )

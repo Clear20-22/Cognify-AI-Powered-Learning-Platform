@@ -1,12 +1,12 @@
 """S5: per-page text is kept so answers can cite page / slide numbers."""
 
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from pptx import Presentation
 
 from app.pdfReader.extract_pdf import extract_text_from_document
+from app.db.init_db import InMemoryDataStore
 from app.services import document_service
 from app.services.document_service import DocumentService
 
@@ -70,56 +70,53 @@ def test_extraction_without_pages_out_still_works(tmp_path):
 
 # ---- service: storing and reading page texts --------------------------------
 
-def _service(doc):
-    store = MagicMock()
-    db = store.db
-    db.documents.find_one = AsyncMock(return_value=doc)
-    db.documents.update_one = AsyncMock()
+async def _service(doc):
+    store = InMemoryDataStore()
     svc = DocumentService(store)
-    stream = MagicMock()
-    stream.read = AsyncMock(side_effect=[b"%PDF", b""])
-    svc.fs = MagicMock()
-    svc.fs.open_download_stream = AsyncMock(return_value=stream)
-    return svc, db
+    file_id = await store.store_document_file("a.pdf", b"%PDF-1.4", {})
+    await store.add_document({"user_id": "u1", "file_size": 8, "created_at": "2026-01-01",
+                              "gridfs_id": file_id, **doc})
+    return svc, store
 
 
 @pytest.mark.asyncio
 async def test_process_document_stores_page_texts():
-    svc, db = _service({"id": "d1", "file_type": "pdf", "filename": "a.pdf"})
+    svc, store = await _service({"id": "d1", "file_type": "pdf", "filename": "a.pdf"})
 
     def fake_extract(path, purngre=20, pages_out=None):
         pages_out.extend(["First page text here", "", "Third page text here"])
         return "First page text here\n\nThird page text here"
 
     with patch.object(document_service, "extract_text_from_document", side_effect=fake_extract):
-        await svc._process_document("d1", "gfs1")
-    saved = db.documents.update_one.await_args_list[-1].args[1]["$set"]
+        await svc._process_document("d1", (await store.get_document("d1"))["gridfs_id"])
+    saved = await store.get_document("d1")
     assert saved["processing_status"] == "completed"
     assert saved["page_texts"] == ["First page text here", "", "Third page text here"]
 
 
 @pytest.mark.asyncio
 async def test_passages_carry_page_numbers_and_skip_blank_pages():
-    svc, _ = _service(None)
-    doc = SimpleNamespace(page_texts=["Page one text", "", "Page three text"], extracted_text="x")
-    svc.get_document = AsyncMock(return_value=doc)
+    svc, _ = await _service({"id": "d1", "file_type": "pdf", "filename": "a.pdf",
+                             "processing_status": "completed", "extracted_text": "x",
+                             "page_texts": ["Page one text", "", "Page three text"]})
     passages = await svc.get_document_passages("d1", "u1")
     assert [(p["page"], p["text"]) for p in passages] == [(1, "Page one text"), (3, "Page three text")]
 
 
 @pytest.mark.asyncio
 async def test_old_documents_without_page_texts_still_work():
-    svc, _ = _service(None)
-    doc = SimpleNamespace(page_texts=None, extracted_text="Whole document text without pages")
-    svc.get_document = AsyncMock(return_value=doc)
+    svc, _ = await _service({"id": "d1", "file_type": "pdf", "filename": "a.pdf",
+                             "processing_status": "completed",
+                             "extracted_text": "Whole document text without pages"})
     passages = await svc.get_document_passages("d1", "u1")
     assert passages and all(p["page"] is None for p in passages)
 
 
 @pytest.mark.asyncio
 async def test_long_page_is_split_but_keeps_its_page_number():
-    svc, _ = _service(None)
     long_page = "\n\n".join(f"Paragraph {i} " + "word " * 200 for i in range(10))
-    svc.get_document = AsyncMock(return_value=SimpleNamespace(page_texts=["short", long_page], extracted_text="x"))
+    svc, _ = await _service({"id": "d1", "file_type": "pdf", "filename": "a.pdf",
+                             "processing_status": "completed", "extracted_text": "x",
+                             "page_texts": ["short", long_page]})
     passages = await svc.get_document_passages("d1", "u1", chunk_size=1500)
     assert [p["page"] for p in passages].count(2) > 1
