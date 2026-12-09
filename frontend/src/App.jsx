@@ -18,6 +18,7 @@ import Assignments from "./components/Assignments";
 import Classrooms from "./components/Classrooms";
 import TeacherDashboard from "./components/TeacherDashboard";
 import ProPlan from "./components/ProPlan";
+import Quizzes from "./components/Quizzes";
 import FloatingProButton from "./components/FloatingProButton";
 import { AuthProvider, useAuth } from "./hooks/useAuth.jsx";
 import "./index.css";
@@ -276,6 +277,17 @@ function AppContent() {
           element={
             user ? (
               <ProPlan onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
+        {/* MIM: teacher-authored timed course quizzes (FR-QZ-01..09) */}
+        <Route
+          path="/quizzes"
+          element={
+            user ? (
+              <Quizzes onNavigate={handleNavigate} />
             ) : (
               <Navigate to="/" replace />
             )
