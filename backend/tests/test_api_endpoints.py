@@ -37,3 +37,20 @@ def test_app_starts_and_reports_health_with_ai_keys(monkeypatch):
     ai = response.json()["ai_service"]
     assert ai["available"] is True
     assert ai["groq_enabled"] is True
+
+
+def test_health_reports_configured_model_names(monkeypatch):
+    """S3: /health must show the models in settings, not stale hard-coded names."""
+    from fastapi.testclient import TestClient
+    from main import app
+
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    with TestClient(app) as client:
+        data = client.get("/health").json()["ai_service"]
+    from app.core.config import get_settings
+    s = get_settings()
+    assert f"Groq ({s.AI_MODEL_GROQ})" in data["available_providers"]
+    assert f"Gemini ({s.AI_MODEL_GEMINI})" in data["available_providers"]
+    assert data["groq_enabled"] and data["gemini_enabled"]
+    assert not any("llama-3.3" in p or "2.0-flash-exp" in p for p in data["available_providers"])

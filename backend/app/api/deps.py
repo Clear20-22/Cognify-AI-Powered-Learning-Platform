@@ -17,6 +17,7 @@ from app.services.exam_service import ExamService
 from app.services.note_service import NoteService
 from app.services.pdf_service import PDFService
 from app.services.document_service import DocumentService
+from app.services.usage_service import UsageService
 from app.services.assignment_service import AssignmentService
 from app.services.classroom_service import ClassroomService
 
@@ -75,6 +76,13 @@ def get_note_service(
 def get_pdf_service() -> PDFService:
     """Get PDF service instance."""
     return PDFService()
+
+
+def get_usage_service(
+    data_store: MongoDataStore = Depends(get_data_store)
+) -> UsageService:
+    """AI usage and daily-limit service (S4)."""
+    return UsageService(data_store)
 
 
 def get_document_service(

@@ -38,6 +38,64 @@ except ImportError:
     print("Warning: OCR not available. Install with: pip install pdf2image pytesseract pillow")
 
 
+_ocr_languages_cache: Optional[str] = None
+
+
+def get_ocr_languages() -> Optional[str]:
+    """
+    Tesseract language string to OCR with (e.g. "eng+ben"), or None if OCR cannot run.
+
+    Takes OCR_LANGUAGES from settings and keeps only the languages Tesseract has
+    installed, so a missing Bangla pack degrades to English instead of failing.
+    """
+    global _ocr_languages_cache
+    if not OCR_AVAILABLE:
+        return None
+    if _ocr_languages_cache is None:
+        from app.core.config import get_settings
+        wanted = [l for l in get_settings().OCR_LANGUAGES.split("+") if l]
+        try:
+            installed = set(pytesseract.get_languages(config=""))
+        except Exception as e:  # tesseract binary missing
+            print(f"OCR disabled: Tesseract not usable ({e})")
+            _ocr_languages_cache = ""
+            return None
+        usable = [l for l in wanted if l in installed]
+        missing = [l for l in wanted if l not in installed]
+        if missing:
+            print(f"Warning: Tesseract language data missing for: {', '.join(missing)}")
+        _ocr_languages_cache = "+".join(usable)
+    return _ocr_languages_cache or None
+
+
+def _ocr_page_budget() -> int:
+    from app.core.config import get_settings
+    return get_settings().OCR_MAX_PAGES
+
+
+def get_ocr_status() -> dict:
+    """OCR availability for diagnostics (/health)."""
+    languages = get_ocr_languages()
+    return {"available": languages is not None, "languages": languages.split("+") if languages else []}
+
+
+def ocr_pdf_page(pdf_path: str, page_num: int) -> str:
+    """OCR one PDF page (1-based). Returns "" when OCR is unavailable or finds nothing."""
+    languages = get_ocr_languages()
+    if not languages:
+        return ""
+    from app.core.config import get_settings
+    settings = get_settings()
+    images = convert_from_path(
+        pdf_path, first_page=page_num, last_page=page_num, dpi=settings.OCR_DPI
+    )
+    if not images:
+        return ""
+    return pytesseract.image_to_string(
+        images[0], lang=languages, timeout=settings.OCR_PAGE_TIMEOUT_SECONDS
+    ) or ""
+
+
 def clean_text(text: str) -> str:
     """
     Clean extracted text while maximizing content preservation and structure.
@@ -132,7 +190,8 @@ def clean_text(text: str) -> str:
     return cleaned_text
 
 
-def extract_text_from_pptx(pptx_path: str, output_path: Optional[str] = None, purngre: int = 50) -> str:
+def extract_text_from_pptx(pptx_path: str, output_path: Optional[str] = None, purngre: int = 50,
+                           pages_out: Optional[List[str]] = None) -> str:
     """
     Extract text from PowerPoint (PPTX) slide by slide in a memory-efficient manner.
     
@@ -167,6 +226,7 @@ def extract_text_from_pptx(pptx_path: str, output_path: Optional[str] = None, pu
         # Process each slide individually for maximum accuracy
         for slide_num, slide in enumerate(prs.slides, start=1):
             slide_text_parts = []
+            slide_value = ""  # cleaned text of this slide ("" when blank), for pages_out
             
             # Extract text from all shapes in the slide (comprehensive)
             for shape in slide.shapes:
@@ -239,6 +299,7 @@ def extract_text_from_pptx(pptx_path: str, output_path: Optional[str] = None, pu
                 
                 # Store if we have meaningful content
                 if cleaned_slide_text and len(cleaned_slide_text.strip()) > 0:
+                    slide_value = cleaned_slide_text
                     extracted_text_parts.append(f"--- Slide {slide_num} ---\n{cleaned_slide_text}")
                     print(f"Slide {slide_num}: Extracted {len(cleaned_slide_text)} characters")
                 else:
@@ -247,6 +308,9 @@ def extract_text_from_pptx(pptx_path: str, output_path: Optional[str] = None, pu
             else:
                 blank_slides += 1
                 print(f"Slide {slide_num}: No text found")
+            
+            if pages_out is not None:
+                pages_out.append(slide_value)  # index = slide_number - 1
             
             # Progress reporting
             if slide_num % purngre == 0:
@@ -280,7 +344,8 @@ def extract_text_from_pptx(pptx_path: str, output_path: Optional[str] = None, pu
         raise
 
 
-def extract_text_from_pdf(pdf_path: str, output_path: Optional[str] = None, purngre: int = 100) -> str:
+def extract_text_from_pdf(pdf_path: str, output_path: Optional[str] = None, purngre: int = 100,
+                          pages_out: Optional[List[str]] = None) -> str:
     """
     Extract text from PDF page by page in a memory-efficient manner.
     
@@ -305,6 +370,7 @@ def extract_text_from_pdf(pdf_path: str, output_path: Optional[str] = None, purn
     extracted_text_parts = []
     total_pages = 0
     blank_pages = 0
+    ocr_pages_done = 0
     
     try:
         # Open PDF with pdfplumber for better text extraction
@@ -316,6 +382,7 @@ def extract_text_from_pdf(pdf_path: str, output_path: Optional[str] = None, purn
             # Process each page individually with multiple extraction methods for accuracy
             for page_num, page in enumerate(pdf.pages, start=1):
                 page_text = None
+                page_value = ""  # cleaned text of this page ("" when blank), for pages_out
                 
                 # Method 1: pdfplumber with layout preservation (most accurate for structured PDFs)
                 try:
@@ -375,25 +442,29 @@ def extract_text_from_pdf(pdf_path: str, output_path: Optional[str] = None, purn
                     except Exception as e:
                         print(f"PyPDF2 extraction failed for page {page_num}: {e}")
                 
-                # Method 5: OCR as last resort for scanned PDFs or images
-                if (not page_text or len(page_text.strip()) < 10) and OCR_AVAILABLE:
-                    try:
-                        print(f"Page {page_num}: Attempting OCR (scanned content detected)")
-                        # Convert page to image and apply OCR
-                        images = convert_from_path(pdf_path, first_page=page_num, last_page=page_num, dpi=300)
-                        if images:
-                            ocr_text = pytesseract.image_to_string(images[0], lang='eng')
+                # Method 5: OCR as last resort for scanned PDFs (S6: English + Bangla)
+                if (not page_text or len(page_text.strip()) < 10) and get_ocr_languages():
+                    budget = _ocr_page_budget()
+                    if ocr_pages_done < budget:
+                        ocr_pages_done += 1
+                        try:
+                            print(f"Page {page_num}: Attempting OCR (scanned content detected)")
+                            ocr_text = ocr_pdf_page(pdf_path, page_num)
                             if ocr_text and len(ocr_text.strip()) > len(page_text or ''):
                                 page_text = ocr_text
                                 print(f"Page {page_num}: OCR successful")
-                    except Exception as e:
-                        print(f"OCR failed for page {page_num}: {e}")
+                        except Exception as e:
+                            print(f"OCR failed for page {page_num}: {e}")
+                    elif ocr_pages_done == budget:
+                        ocr_pages_done += 1  # log the limit once
+                        print(f"OCR page limit ({budget}) reached; later scanned pages are skipped")
                 
                 # Clean and store the text
                 if page_text:
                     cleaned_page_text = clean_text(page_text)
                     
                     if cleaned_page_text and len(cleaned_page_text.strip()) > 0:
+                        page_value = cleaned_page_text
                         extracted_text_parts.append(cleaned_page_text)
                         print(f"Page {page_num}: Extracted {len(cleaned_page_text)} characters")
                     else:
@@ -403,6 +474,9 @@ def extract_text_from_pdf(pdf_path: str, output_path: Optional[str] = None, purn
                     blank_pages += 1
                     print(f"Page {page_num}: No text extracted")
                 
+                if pages_out is not None:
+                    pages_out.append(page_value)  # index = page_number - 1
+
                 # Progress reporting
                 if page_num % purngre == 0:
                     print(f"\n=== Progress: {page_num}/{total_pages} pages ===")
@@ -495,7 +569,8 @@ def prepare_text_for_llm(text: str, max_chunk_size: int = 4000) -> List[str]:
     return chunks
 
 
-def extract_text_from_document(file_path: str, output_path: Optional[str] = None, purngre: int = 50) -> str:
+def extract_text_from_document(file_path: str, output_path: Optional[str] = None, purngre: int = 50,
+                               pages_out: Optional[List[str]] = None) -> str:
     """
     Universal document text extraction that automatically detects file type.
     
@@ -514,11 +589,11 @@ def extract_text_from_document(file_path: str, output_path: Optional[str] = None
     file_ext = Path(file_path).suffix.lower()
     
     if file_ext == '.pdf':
-        return extract_text_from_pdf(file_path, output_path, purngre)
+        return extract_text_from_pdf(file_path, output_path, purngre, pages_out)
     elif file_ext in ['.pptx', '.ppt']:
         if file_ext == '.ppt':
             print("Warning: .ppt format detected. Only .pptx is fully supported.")
-        return extract_text_from_pptx(file_path, output_path, purngre)
+        return extract_text_from_pptx(file_path, output_path, purngre, pages_out)
     else:
         raise ValueError(f"Unsupported file format: {file_ext}. Supported formats: .pdf, .pptx")
 

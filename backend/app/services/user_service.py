@@ -58,6 +58,24 @@ def _admin_emails() -> set:
     return {email.strip().lower() for email in raw.split(",") if email.strip()}
 
 
+def _teacher_invite_codes() -> List[str]:
+    """Invite codes that make a new account a teacher without approval (A4)."""
+    raw = get_settings().TEACHER_INVITE_CODES
+    return [code.strip() for code in raw.split(",") if code.strip()]
+
+
+def _valid_teacher_invite(code: Optional[str]) -> bool:
+    """Constant-time check of a sign-up invite code against the configured list."""
+    if not code:
+        return False
+    supplied = code.strip().encode()
+    return any(hmac.compare_digest(supplied, valid.encode()) for valid in _teacher_invite_codes())
+
+
+TEACHER_REQUEST_PENDING = "pending"
+TEACHER_REQUEST_DECLINED = "declined"
+
+
 def _parse_time(value: Optional[str]) -> Optional[datetime]:
     """Parse an ISO timestamp stored on a user document."""
     if not value:
@@ -202,7 +220,9 @@ class UserService:
         email: str,
         password: str,
         full_name: str,
-        role: UserRole = UserRole.STUDENT
+        role: UserRole = UserRole.STUDENT,
+        self_signup: bool = False,
+        teacher_invite_code: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Create a new user with email and password.
@@ -212,6 +232,9 @@ class UserService:
             password: Plain text password
             full_name: User's full name
             role: Account role (student or teacher; admin via ADMIN_EMAILS only)
+            self_signup: True for public sign-up. A self-registered teacher becomes a
+                student with a pending teacher request unless the invite code is valid (A4).
+            teacher_invite_code: Optional invite code for self-registered teachers
 
         Returns:
             Dictionary with user data and access token
@@ -222,8 +245,19 @@ class UserService:
             if existing_user:
                 raise ValueError("Email already registered")
 
+            teacher_request = None
             if email.lower() in _admin_emails():
                 role = UserRole.ADMIN
+            elif (
+                self_signup
+                and get_settings().TEACHER_SIGNUP_REQUIRES_APPROVAL
+                and UserRole(role) == UserRole.TEACHER
+                and not _valid_teacher_invite(teacher_invite_code)
+            ):
+                # Teacher powers only after an admin approves (A4). Until then the
+                # account is a student everywhere in the app.
+                role = UserRole.STUDENT
+                teacher_request = TEACHER_REQUEST_PENDING
 
             # Hash password
             hashed_password = hash_password(password)
@@ -240,6 +274,7 @@ class UserService:
                 "email_verified": False,
                 "email_verification_token_hash": None,
                 "email_verification_expires_at": None,
+                "teacher_request": teacher_request,
                 "preferences": {},
                 "learning_stats": {}
             }
@@ -433,5 +468,23 @@ class UserService:
         return await self.update_user(user_id, {"is_active": is_active})
 
     async def set_role(self, user_id: str, role: UserRole) -> Optional[Dict[str, Any]]:
-        """Change a user's role."""
-        return await self.update_user(user_id, {"role": UserRole(role).value})
+        """Change a user's role. Any pending teacher request is settled by the change."""
+        return await self.update_user(user_id, {"role": UserRole(role).value, "teacher_request": None})
+
+    async def decide_teacher_request(self, user_id: str, approve: bool) -> Optional[Dict[str, Any]]:
+        """
+        Approve or decline a pending teacher sign-up (A4).
+
+        Returns None if the user does not exist.
+        Raises ValueError if the user has no pending teacher request.
+        """
+        user = await self.data_store.get_user(user_id)
+        if not user:
+            return None
+        if user.get("teacher_request") != TEACHER_REQUEST_PENDING:
+            raise ValueError("This user has no pending teacher request")
+        if approve:
+            updates = {"role": UserRole.TEACHER.value, "teacher_request": None}
+        else:
+            updates = {"teacher_request": TEACHER_REQUEST_DECLINED}
+        return await self.update_user(user_id, updates)

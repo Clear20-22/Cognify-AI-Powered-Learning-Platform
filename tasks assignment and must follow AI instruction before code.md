@@ -229,23 +229,23 @@ would pollute the shared database.
 ## ⏳ Phase 1 — Still pending (finish these first)
 
 ### 🔵 SOJIB — AI & Document polish
-- [ ] Visible "AI may be inaccurate — verify" disclaimer in chat — `FR-AI-07`
-- [ ] 30s AI timeout → clear error, keep input, allow retry — `FR-AI-09`
-- [ ] AI request rate-limit (default 30/hour/user) — `FR-AI-10`
-- [ ] Document "important topics" list (separate from summary) — `FR-DOC-05`
-- [ ] Ask-questions-about-a-document (doc-grounded Q&A) — `FR-DOC-07`
-- [ ] Mark upload **Failed** when no extractable text (scanned PDF) — `FR-DOC-03`
+- [x] Visible "AI may be inaccurate — verify" disclaimer in chat — `FR-AI-07`
+- [x] 30s AI timeout → clear error, keep input, allow retry — `FR-AI-09`
+- [x] AI request rate-limit (default 30/hour/user) — `FR-AI-10`
+- [x] Document "important topics" list (separate from summary) — `FR-DOC-05`
+- [x] Ask-questions-about-a-document (doc-grounded Q&A) — `FR-DOC-07`
+- [x] Mark upload **Failed** when no extractable text (scanned PDF) — `FR-DOC-03`
 
 ### 🟢 MIM — Quizzes & Analytics
 *(Course contract is now available — these are no longer blocked.)*
-- [ ] Teacher-authored quiz for a course (MCQ, 2–6 options, 1 correct) — `FR-QZ-01`
-- [ ] Topic tag + difficulty (Easy/Med/Hard) per question — `FR-QZ-02`
-- [ ] Publish with start/end time window — `FR-QZ-03`
-- [ ] **Countdown timer + auto-submit on expiry** — `FR-QZ-04`
-- [ ] Randomize question/option order — `FR-QZ-05`; max attempts (default 1) — `FR-QZ-07`
-- [ ] Topic-wise performance per attempt — `FR-QZ-09`
-- [ ] Topic-wise accuracy (% per topic) — `FR-ANL-03`
-- [ ] Weak areas = topics < 60% accuracy with ≥ 5 answers — `FR-ANL-04`
+- [x] Teacher-authored quiz for a course (MCQ, 2–6 options, 1 correct) — `FR-QZ-01`
+- [x] Topic tag + difficulty (Easy/Med/Hard) per question — `FR-QZ-02`
+- [x] Publish with start/end time window — `FR-QZ-03`
+- [x] **Countdown timer + auto-submit on expiry** — `FR-QZ-04`
+- [x] Randomize question/option order — `FR-QZ-05`; max attempts (default 1) — `FR-QZ-07`
+- [x] Topic-wise performance per attempt — `FR-QZ-09`
+- [x] Topic-wise accuracy (% per topic) — `FR-ANL-03`
+- [x] Weak areas = topics < 60% accuracy with ≥ 5 answers — `FR-ANL-04`
 
 ---
 
@@ -284,20 +284,20 @@ study those topics with the AI.*
 - [x] 🔴 **A1** Password reset by email link + email verification on signup — `W1, W2` *(4 d)*
 - [x] 🔴 **A2** Restore `FR-AUTH-03`: min 8 chars, upper + lower + digit, in signup and change-password — `W3` *(0.5 d)*
 - [x] 🔴 **A3** Confirm login lockout covers every login path; add per-IP rate-limit — `W6` *(1 d)*
-- [ ] 🔴 **A4** Teacher role needs admin approval or an institution invite code — `W4` *(2 d)*
+- [x] 🔴 **A4** Teacher role needs admin approval or an institution invite code — `W4` *(2 d)*
 - [ ] 🔴 **A5** Shorter access token + refresh token in an httpOnly cookie; "log out everywhere" — `W5` *(3 d)*
 - [ ] 🔴 **A6** Consent checkbox at signup (links to Privacy Policy/Terms); account delete + data export — `W8, W9` *(2 d)*
 - [ ] **A7** Sign in with Google — `W7` *(2 d)*
 - [ ] **A8** Institution admin panel: departments, many teachers, CSV bulk student import, institution report — *Later (B2B)* *(6 d)*
 
 ### 🔵 SOJIB — AI, documents, repository health
-- [ ] 🔴 **S1** GitHub branch protection on `main`: PR required, 1 approving review, CI must pass, no force-push — `W30, W31` *(0.5 d)*
-- [ ] 🔴 **S2** Error monitoring (Sentry, backend + frontend) and structured logging — `W24` *(2 d)*
-- [ ] 🔴 **S3** One upload limit for documents from a single config value; fix stale model names in `/health` — `W22, W14` *(0.5 d)*
-- [ ] **S4** Per-user AI usage/cost tracking + free vs Pro daily limits (backend contract for A/Arik) — `W13` *(3 d)*
-- [ ] **S5** Citations in AI answers: which document and page the answer came from — `W11` *(3 d)*
-- [ ] **S6** OCR for scanned PDFs (Bangla + English) — `W15` *(4 d)*
-- [ ] **S7** Validate AI-generated quiz questions (one correct answer, answer key consistent) — `W12` *(2 d)*
+- [x] 🔴 **S1** GitHub branch protection on `main`: PR required, 1 approving review, CI must pass, no force-push — `W30, W31` *(0.5 d)*
+- [x] 🔴 **S2** Error monitoring (Sentry, backend + frontend) and structured logging — `W24` *(2 d)*
+- [x] 🔴 **S3** One upload limit for documents from a single config value; fix stale model names in `/health` — `W22, W14` *(0.5 d)*
+- [x] **S4** Per-user AI usage/cost tracking + free vs Pro daily limits (backend contract for A/Arik) — `W13` *(3 d)*
+- [x] **S5** Citations in AI answers: which document and page the answer came from — `W11` *(3 d)*
+- [x] **S6** OCR for scanned PDFs (Bangla + English) — `W15` *(4 d)*
+- [x] **S7** Validate AI-generated quiz questions (one correct answer, answer key consistent) — `W12` *(2 d)*
 
 **Exposes:** `GET /api/ai/usage` (remaining quota, plan) for S4 — Arik and Mim consume it.
 
