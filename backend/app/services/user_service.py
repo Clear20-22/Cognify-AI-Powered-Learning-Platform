@@ -4,6 +4,7 @@ User Service - Handles user-related operations
 
 import hmac
 import logging
+import asyncio
 from secrets import token_urlsafe
 from typing import Optional, Dict, Any, List
 from datetime import datetime, timedelta
@@ -99,7 +100,8 @@ class UserService:
             raise RuntimeError("Google authentication dependency is not installed")
 
         try:
-            claims = google_id_token.verify_oauth2_token(
+            claims = await asyncio.to_thread(
+                google_id_token.verify_oauth2_token,
                 credential,
                 google_requests.Request(),
                 settings.GOOGLE_CLIENT_ID,
@@ -111,9 +113,16 @@ class UserService:
         if claims.get("email_verified") is not True:
             raise ValueError("Google account email is not verified")
 
-        email = str(claims["email"]).strip().lower()
+        raw_email = claims.get("email")
+        google_subject = claims.get("sub")
+        if not isinstance(raw_email, str) or not raw_email.strip():
+            raise ValueError("Google credential did not include an email")
+        if not isinstance(google_subject, str) or not google_subject:
+            raise ValueError("Google credential did not include a subject")
+        email = raw_email.strip().lower()
         full_name = str(claims.get("name") or email.split("@")[0]).strip()
         user = await self.data_store.get_user_by_email(email)
+        user_id = str(user.get("id") or user.get("_id")) if user else None
 
         if not user:
             user_id = f"user_{generate_uuid()}"
@@ -133,6 +142,25 @@ class UserService:
             user = await self.data_store.add_user(user_id, user_data)
         elif not user.get("is_active", True):
             raise AccountDisabledError("This account has been deactivated. Contact an administrator.")
+        else:
+            stored_subject = user.get("google_subject")
+            if stored_subject and stored_subject != google_subject:
+                raise ValueError("Google account does not match this Cognify account")
+            if not stored_subject:
+                # Link only after Google verified the email. Replace the password
+                # so an attacker who previously registered this email cannot retain access.
+                await self.data_store.update_user(
+                    user_id,
+                    {
+                        "auth_provider": "google",
+                        "google_subject": google_subject,
+                        "hashed_password": hash_password(token_urlsafe(48)),
+                        "refresh_token_hash": None,
+                        "refresh_token_expires_at": None,
+                        "token_version": int(user.get("token_version", 0)) + 1,
+                    },
+                )
+                user = await self.data_store.get_user(user_id) or user
 
         user_id = str(user.get("id") or user.get("_id"))
         role = get_user_role(user)

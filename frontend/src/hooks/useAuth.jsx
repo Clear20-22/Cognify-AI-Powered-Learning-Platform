@@ -49,7 +49,7 @@ export function AuthProvider({ children }) {
         };
         setUser(refreshed);
         localStorage.setItem("user", JSON.stringify(refreshed));
-      } catch (error) {
+      } catch {
         console.error("Error refreshing profile:", error);
       }
     };

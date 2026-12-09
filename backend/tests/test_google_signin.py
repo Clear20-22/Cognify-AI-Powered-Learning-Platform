@@ -75,3 +75,109 @@ def test_google_signin_rejects_unverified_email(test_client, monkeypatch):
         json={"credential": "x" * 64},
     )
     assert response.status_code == 401
+
+
+def test_google_signin_links_existing_email_and_replaces_password(test_client, monkeypatch):
+    signup = test_client.post(
+        "/api/auth/signup",
+        json={"email": "link@test.com", "password": PASSWORD, "fullName": "Link User"},
+    )
+    assert signup.status_code == 200
+
+    settings = user_service_module.get_settings()
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", "test-google-client")
+    monkeypatch.setattr(
+        user_service_module,
+        "google_id_token",
+        type(
+            "GoogleIdToken",
+            (),
+            {
+                "verify_oauth2_token": staticmethod(
+                    lambda credential, request, client_id: {
+                        "sub": "google-link-1",
+                        "email": "link@test.com",
+                        "email_verified": True,
+                        "name": "Link User",
+                    }
+                )
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        user_service_module,
+        "google_requests",
+        type("GoogleRequests", (), {"Request": lambda: object()}),
+    )
+
+    linked = test_client.post("/api/auth/google", json={"credential": "x" * 64})
+    assert linked.status_code == 200
+
+    password_login = test_client.post(
+        "/api/auth/signin",
+        json={"email": "link@test.com", "password": PASSWORD},
+    )
+    assert password_login.status_code == 401
+
+
+def test_google_signin_rejects_different_subject(test_client, monkeypatch):
+    settings = user_service_module.get_settings()
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", "test-google-client")
+
+    def claims_for_subject(credential, request, client_id):
+        subject = "google-subject-1" if credential.startswith("a") else "google-subject-2"
+        return {
+            "sub": subject,
+            "email": "subject@test.com",
+            "email_verified": True,
+            "name": "Subject User",
+        }
+
+    monkeypatch.setattr(
+        user_service_module,
+        "google_id_token",
+        type(
+            "GoogleIdToken",
+            (),
+            {"verify_oauth2_token": staticmethod(claims_for_subject)},
+        ),
+    )
+    monkeypatch.setattr(
+        user_service_module,
+        "google_requests",
+        type("GoogleRequests", (), {"Request": lambda: object()}),
+    )
+
+    first = test_client.post("/api/auth/google", json={"credential": "a" * 64})
+    assert first.status_code == 200
+    second = test_client.post("/api/auth/google", json={"credential": "b" * 64})
+    assert second.status_code == 401
+
+
+def test_google_signin_missing_email_is_401(test_client, monkeypatch):
+    settings = user_service_module.get_settings()
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", "test-google-client")
+    monkeypatch.setattr(
+        user_service_module,
+        "google_id_token",
+        type(
+            "GoogleIdToken",
+            (),
+            {
+                "verify_oauth2_token": staticmethod(
+                    lambda credential, request, client_id: {
+                        "sub": "google-no-email",
+                        "email_verified": True,
+                    }
+                )
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        user_service_module,
+        "google_requests",
+        type("GoogleRequests", (), {"Request": lambda: object()}),
+    )
+
+    response = test_client.post("/api/auth/google", json={"credential": "x" * 64})
+    assert response.status_code == 401
