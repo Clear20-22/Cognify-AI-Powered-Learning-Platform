@@ -49,6 +49,16 @@ def reset_auth_rate_limiter():
 
 
 @pytest.fixture(autouse=True)
+def teacher_signup_without_approval(monkeypatch):
+    """
+    Most tests sign up teachers directly. Teacher approval (A4) is switched off
+    here; tests in test_teacher_approval.py switch it back on.
+    """
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "TEACHER_SIGNUP_REQUIRES_APPROVAL", False)
+
+
+@pytest.fixture(autouse=True)
 def reset_ai_rate_limiter():
     """Per-user AI rate limits (FR-AI-10) are process-wide; reset between tests."""
     from app.services.ai_service import ai_rate_limiter
