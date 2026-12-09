@@ -3,10 +3,17 @@ User Service - Handles user-related operations
 """
 
 import logging
+import hmac
 from typing import Optional, Dict, Any, List
 from datetime import datetime, timedelta
 from app.core.config import get_settings
-from app.core.security import hash_password, verify_password, create_access_token
+from app.core.security import (
+    hash_password,
+    verify_password,
+    create_access_token,
+    create_url_token,
+    hash_url_token,
+)
 from app.core.utils import generate_uuid, sanitize_dict
 from app.db.base import MongoDataStore
 from app.models.user import UserRole
@@ -20,6 +27,9 @@ PRIVATE_USER_FIELDS = [
     "failed_login_attempts",
     "first_failed_login_at",
     "locked_until",
+    "refresh_token_hash",
+    "refresh_token_expires_at",
+    "token_version",
 ]
 
 INVALID_CREDENTIALS_MESSAGE = "Invalid email or password"
@@ -63,15 +73,88 @@ class UserService:
     def __init__(self, data_store: MongoDataStore):
         self.data_store = data_store
 
-    def _build_token(self, user_id: str, email: str, role: UserRole) -> str:
+    def _build_token(
+        self,
+        user_id: str,
+        email: str,
+        role: UserRole,
+        token_version: int = 0,
+    ) -> str:
         """Create a JWT carrying the user identifier and role (FR-AUTH-06)."""
-        return create_access_token(data={"sub": user_id, "email": email, "role": role.value})
+        return create_access_token(
+            data={
+                "sub": user_id,
+                "email": email,
+                "role": role.value,
+                "token_version": token_version,
+            }
+        )
 
     def _safe(self, user: Dict[str, Any]) -> Dict[str, Any]:
         """Strip private fields and normalise the role."""
         safe_user = sanitize_dict(user, exclude_keys=PRIVATE_USER_FIELDS)
         safe_user["role"] = get_user_role(user).value
         return safe_user
+
+    async def issue_refresh_token(self, user_id: str) -> str:
+        """Create one opaque refresh token and store only its hash."""
+        token = create_url_token()
+        expires = datetime.now() + timedelta(days=get_settings().REFRESH_TOKEN_EXPIRE_DAYS)
+        await self.data_store.update_user(
+            user_id,
+            {
+                "refresh_token_hash": hash_url_token(token),
+                "refresh_token_expires_at": expires.isoformat(),
+            },
+        )
+        return token
+
+    async def refresh_session(self, refresh_token: str) -> Optional[Dict[str, Any]]:
+        """Rotate a refresh token and return a new access/refresh pair."""
+        token_hash = hash_url_token(refresh_token)
+        now = datetime.now()
+        for user in await self.data_store.list_users(limit=10000):
+            stored_hash = user.get("refresh_token_hash")
+            if not stored_hash or not hmac.compare_digest(stored_hash, token_hash):
+                continue
+            expires = _parse_time(user.get("refresh_token_expires_at"))
+            if expires is None or expires <= now:
+                return None
+            if not user.get("is_active", True):
+                return None
+
+            user_id = str(user.get("id") or user.get("_id"))
+            role = get_user_role(user)
+            refresh_token = await self.issue_refresh_token(user_id)
+            access_token = self._build_token(
+                user_id,
+                user["email"],
+                role,
+                int(user.get("token_version", 0)),
+            )
+            return {
+                "success": True,
+                "user": self._safe(user),
+                "access_token": access_token,
+                "refresh_token": refresh_token,
+                "token_type": "bearer",
+            }
+        return None
+
+    async def logout_everywhere(self, user_id: str) -> bool:
+        """Invalidate every session by clearing refresh state and advancing token version."""
+        user = await self.data_store.get_user(user_id)
+        if not user:
+            return False
+        await self.data_store.update_user(
+            user_id,
+            {
+                "refresh_token_hash": None,
+                "refresh_token_expires_at": None,
+                "token_version": int(user.get("token_version", 0)) + 1,
+            },
+        )
+        return True
 
     async def create_user(
         self,
@@ -113,6 +196,7 @@ class UserService:
                 "role": UserRole(role).value,
                 "created_at": datetime.now().isoformat(),
                 "is_active": True,
+                "token_version": 0,
                 "preferences": {},
                 "learning_stats": {}
             }
@@ -120,7 +204,7 @@ class UserService:
             user = await self.data_store.add_user(user_id, user_data)
 
             # Create access token
-            access_token = self._build_token(user_id, email, UserRole(role))
+            access_token = self._build_token(user_id, email, UserRole(role), int(user.get("token_version", 0)))
 
             return {
                 "success": True,
@@ -189,12 +273,19 @@ class UserService:
                 user = await self.data_store.update_user(user_id, updates) or user
 
             # Create access token
-            access_token = self._build_token(user_id, email, role)
+            access_token = self._build_token(
+                user_id,
+                email,
+                role,
+                int(user.get("token_version", 0)),
+            )
+            refresh_token = await self.issue_refresh_token(user_id)
 
             return {
                 "success": True,
                 "user": self._safe(user),
                 "access_token": access_token,
+                "refresh_token": refresh_token,
                 "token_type": "bearer"
             }
         except Exception as e:

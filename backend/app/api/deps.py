@@ -127,6 +127,10 @@ async def get_current_user(
         if user is None:
             # Return None for optional auth instead of raising exception
             return None
+
+        token_version = payload.get("token_version", 0)
+        if int(token_version) != int(user.get("token_version", 0)):
+            return None
         
         return user
         

@@ -34,7 +34,21 @@ export function AuthProvider({ children }) {
         const response = await fetch(`${API_URL}/api/auth/me`, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        if (response.status === 401 || response.status === 403) {
+        if (response.status === 401) {
+          const refreshResponse = await fetch(`${API_URL}/api/auth/refresh`, {
+            method: "POST",
+            credentials: "include",
+          });
+          if (refreshResponse.ok) {
+            const refreshData = await refreshResponse.json();
+            localStorage.setItem("access_token", refreshData.access_token);
+            await refreshProfile(refreshData.access_token, storedUser);
+            return;
+          }
+          window.dispatchEvent(new Event("cognify:session-expired"));
+          return;
+        }
+        if (response.status === 403) {
           window.dispatchEvent(new Event("cognify:session-expired"));
           return;
         }
@@ -128,6 +142,7 @@ export function AuthProvider({ children }) {
         headers: {
           "Content-Type": "application/json",
         },
+        credentials: "include",
         body: JSON.stringify({ email, password }),
       });
 
@@ -168,9 +183,42 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const refreshSession = async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/refresh`, {
+        method: "POST",
+        credentials: "include",
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) return { error: { message: getErrorMessage(data, "Session expired") } };
+
+      localStorage.setItem("access_token", data.access_token);
+      const storedUser = JSON.parse(localStorage.getItem("user") || "null");
+      if (storedUser) {
+        const refreshed = {
+          ...storedUser,
+          id: data.user_id,
+          email: data.email,
+          name: data.full_name,
+          role: data.role,
+          createdAt: data.created_at,
+        };
+        setUser(refreshed);
+        localStorage.setItem("user", JSON.stringify(refreshed));
+      }
+      return { error: null };
+    } catch (error) {
+      return { error: { message: "Network error. Please try again." } };
+    }
+  };
+
   // Sign out
   const signOut = async () => {
     try {
+      await fetch(`${API_URL}/api/auth/logout`, {
+        method: "POST",
+        credentials: "include",
+      }).catch(() => {});
       setUser(null);
       localStorage.removeItem("user");
       localStorage.removeItem("access_token");
@@ -178,6 +226,26 @@ export function AuthProvider({ children }) {
     } catch (error) {
       console.error("Error in signOut:", error);
       return { error };
+    }
+  };
+
+  const logoutEverywhere = async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/logout-everywhere`, {
+        method: "POST",
+        credentials: "include",
+        headers: getAuthHeader(),
+      });
+      setUser(null);
+      localStorage.removeItem("user");
+      localStorage.removeItem("access_token");
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        return { error: { message: getErrorMessage(data, "Could not log out everywhere") } };
+      }
+      return { error: null };
+    } catch (error) {
+      return { error: { message: "Network error. Please try again." } };
     }
   };
 
@@ -276,6 +344,8 @@ export function AuthProvider({ children }) {
     signUp,
     signIn,
     signOut,
+    refreshSession,
+    logoutEverywhere,
     signInAnonymously,
     getAuthHeader,
     updateProfile,

@@ -4,7 +4,7 @@ Authentication Routes - Sign up, sign in, and own-account endpoints
 
 from datetime import datetime
 from typing import Any, Optional
-from fastapi import APIRouter, HTTPException, status, Depends, Request
+from fastapi import APIRouter, HTTPException, status, Depends, Request, Response
 import logging
 from app.schemas.auth import (
     SignUpRequest,
@@ -63,6 +63,29 @@ def _check_ip_limit(kind: str, request: Request, limit: int) -> str:
     return key
 
 
+def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
+    settings = get_settings()
+    response.set_cookie(
+        key=settings.REFRESH_COOKIE_NAME,
+        value=refresh_token,
+        httponly=True,
+        secure=settings.REFRESH_COOKIE_SECURE,
+        samesite="lax",
+        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
+        path="/api/auth",
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    settings = get_settings()
+    response.delete_cookie(
+        key=settings.REFRESH_COOKIE_NAME,
+        path="/api/auth",
+        secure=settings.REFRESH_COOKIE_SECURE,
+        samesite="lax",
+    )
+
+
 def _current_user_response(user: dict) -> CurrentUserResponse:
     """Build the own-profile response from a user document."""
     return CurrentUserResponse(
@@ -115,6 +138,7 @@ async def sign_up(
 async def sign_in(
     request: SignInRequest,
     http_request: Request,
+    response: Response,
     user_service: UserService = Depends(get_user_service)
 ):
     """
@@ -130,6 +154,8 @@ async def sign_in(
             email=request.email,
             password=request.password
         )
+        if result.get("refresh_token"):
+            _set_refresh_cookie(response, result["refresh_token"])
         return _token_response(result)
 
     except AccountLockedError as e:
@@ -154,6 +180,46 @@ async def sign_in(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to sign in. Please try again."
         )
+
+
+@router.post("/refresh")
+async def refresh_session(
+    request: Request,
+    response: Response,
+    user_service: UserService = Depends(get_user_service),
+):
+    """Rotate the refresh cookie and return a short-lived access token (A5)."""
+    settings = get_settings()
+    refresh_token = request.cookies.get(settings.REFRESH_COOKIE_NAME)
+    if not refresh_token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh session required")
+
+    result = await user_service.refresh_session(refresh_token)
+    if not result:
+        _clear_refresh_cookie(response)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh session is invalid or expired")
+
+    _set_refresh_cookie(response, result["refresh_token"])
+    return _token_response(result)
+
+
+@router.post("/logout")
+async def logout(response: Response):
+    """Clear the current refresh cookie."""
+    _clear_refresh_cookie(response)
+    return {"message": "Signed out"}
+
+
+@router.post("/logout-everywhere", status_code=status.HTTP_204_NO_CONTENT)
+async def logout_everywhere(
+    response: Response,
+    current_user: dict = Depends(get_current_active_user),
+    user_service: UserService = Depends(get_user_service),
+):
+    """Invalidate all access and refresh sessions for the user (A5)."""
+    user_id = str(current_user.get("id") or current_user.get("_id"))
+    await user_service.logout_everywhere(user_id)
+    _clear_refresh_cookie(response)
 
 
 @router.get("/me", response_model=CurrentUserResponse)

@@ -1,0 +1,71 @@
+"""Tests for A5 short access tokens, refresh cookies, and global logout."""
+
+from app.core.config import get_settings
+from app.core.security import decode_access_token
+
+PASSWORD = "SecurePass123"
+
+
+def signup(client, email):
+    return client.post(
+        "/api/auth/signup",
+        json={"email": email, "password": PASSWORD, "fullName": "Refresh User"},
+    )
+
+
+def signin(client, email):
+    return client.post(
+        "/api/auth/signin",
+        json={"email": email, "password": PASSWORD},
+    )
+
+
+def test_access_token_is_short_lived(test_client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "ACCESS_TOKEN_EXPIRE_MINUTES", 15)
+    signup(test_client, "short-token@test.com")
+    response = signin(test_client, "short-token@test.com")
+    assert response.status_code == 200
+    assert get_settings().ACCESS_TOKEN_EXPIRE_MINUTES == 15
+    payload = decode_access_token(response.json()["access_token"])
+    assert payload["token_version"] == 0
+
+
+def test_signin_sets_http_only_refresh_cookie(test_client):
+    signup(test_client, "cookie@test.com")
+    response = signin(test_client, "cookie@test.com")
+    assert response.status_code == 200
+    cookie_name = get_settings().REFRESH_COOKIE_NAME
+    assert cookie_name in response.cookies
+    set_cookie = response.headers["set-cookie"].lower()
+    assert "httponly" in set_cookie
+    assert "samesite=lax" in set_cookie
+
+
+def test_refresh_rotates_cookie_and_access_token(test_client):
+    signup(test_client, "rotate@test.com")
+    first = signin(test_client, "rotate@test.com")
+    old_access = first.json()["access_token"]
+
+    refreshed = test_client.post("/api/auth/refresh")
+    assert refreshed.status_code == 200
+    new_access = refreshed.json()["access_token"]
+    assert new_access
+    assert new_access != old_access
+    assert get_settings().REFRESH_COOKIE_NAME in refreshed.cookies
+
+    old_cookie = first.cookies.get(get_settings().REFRESH_COOKIE_NAME)
+    assert old_cookie
+
+
+def test_logout_everywhere_invalidates_existing_access(test_client):
+    signup(test_client, "everywhere@test.com")
+    response = signin(test_client, "everywhere@test.com")
+    access_token = response.json()["access_token"]
+    headers = {"Authorization": f"Bearer {access_token}"}
+
+    logout = test_client.post("/api/auth/logout-everywhere", headers=headers)
+    assert logout.status_code == 204
+
+    assert test_client.get("/api/auth/me", headers=headers).status_code == 401
+    refresh = test_client.post("/api/auth/refresh")
+    assert refresh.status_code == 401

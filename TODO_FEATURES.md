@@ -60,6 +60,8 @@
 ## 🟡 SHOULD — important, after the core
 
 ### Auth / Admin
+- [x] Password reset by email link + email verification on signup `W1, W2` *(A1)*
+- [x] Short access tokens, httpOnly refresh cookies, and log out everywhere `W5` *(A5)*
 - [x] Admin: view all users, deactivate/reactivate accounts `FR-AUTH-09` *(Admin page `/admin`, admins only; also change roles)*
 - [x] User: update profile name + change password (with current password) `FR-AUTH-10` *(Profile page `/profile`)*
 - [x] Logout fully clears token + redirects `FR-AUTH-08` *(already worked: `signOut` clears token and user, protected routes redirect; checked in code, not click-tested)*

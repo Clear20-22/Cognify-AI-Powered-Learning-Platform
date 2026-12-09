@@ -31,7 +31,7 @@ function StatusMessage({ status }) {
 }
 
 function ProfileSettings({ onNavigate }) {
-  const { user, role, isDemo, updateProfile, changePassword } = useAuth();
+  const { user, role, isDemo, updateProfile, changePassword, logoutEverywhere } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const [fullName, setFullName] = useState(user?.name || "");
@@ -46,6 +46,8 @@ function ProfileSettings({ onNavigate }) {
   const [showPasswords, setShowPasswords] = useState(false);
   const [passwordStatus, setPasswordStatus] = useState(null);
   const [savingPassword, setSavingPassword] = useState(false);
+  const [sessionStatus, setSessionStatus] = useState(null);
+  const [loggingOutEverywhere, setLoggingOutEverywhere] = useState(false);
 
   // Demo sessions have no account to edit
   if (isDemo) {
@@ -119,6 +121,19 @@ function ProfileSettings({ onNavigate }) {
         type: "success",
         text: "Password changed. Use the new password next time you sign in.",
       });
+    }
+  };
+
+  const handleLogoutEverywhere = async () => {
+    setLoggingOutEverywhere(true);
+    setSessionStatus(null);
+    const { error } = await logoutEverywhere();
+    setLoggingOutEverywhere(false);
+    if (error) {
+      setSessionStatus({ type: "error", text: error.message });
+    } else {
+      setSessionStatus({ type: "success", text: "Signed out from every device." });
+      if (onNavigate) onNavigate("landing");
     }
   };
 
@@ -290,6 +305,24 @@ function ProfileSettings({ onNavigate }) {
                 {savingPassword ? "Changing..." : "Change password"}
               </button>
             </form>
+          </section>
+
+          <section className="bg-white rounded-2xl border border-red-200 p-6 mt-6">
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">
+              Active sessions
+            </h3>
+            <p className="text-sm text-gray-600 mb-4">
+              Sign out this account from every browser and device.
+            </p>
+            <StatusMessage status={sessionStatus} />
+            <button
+              type="button"
+              onClick={handleLogoutEverywhere}
+              disabled={loggingOutEverywhere}
+              className="px-6 py-3 border border-red-600 text-red-600 rounded-xl font-semibold hover:bg-red-50 transition-colors disabled:opacity-50"
+            >
+              {loggingOutEverywhere ? "Signing out..." : "Log out everywhere"}
+            </button>
           </section>
         </div>
       </div>
