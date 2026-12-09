@@ -238,14 +238,14 @@ would pollute the shared database.
 
 ### 🟢 MIM — Quizzes & Analytics
 *(Course contract is now available — these are no longer blocked.)*
-- [ ] Teacher-authored quiz for a course (MCQ, 2–6 options, 1 correct) — `FR-QZ-01`
-- [ ] Topic tag + difficulty (Easy/Med/Hard) per question — `FR-QZ-02`
-- [ ] Publish with start/end time window — `FR-QZ-03`
-- [ ] **Countdown timer + auto-submit on expiry** — `FR-QZ-04`
-- [ ] Randomize question/option order — `FR-QZ-05`; max attempts (default 1) — `FR-QZ-07`
-- [ ] Topic-wise performance per attempt — `FR-QZ-09`
-- [ ] Topic-wise accuracy (% per topic) — `FR-ANL-03`
-- [ ] Weak areas = topics < 60% accuracy with ≥ 5 answers — `FR-ANL-04`
+- [x] Teacher-authored quiz for a course (MCQ, 2–6 options, 1 correct) — `FR-QZ-01`
+- [x] Topic tag + difficulty (Easy/Med/Hard) per question — `FR-QZ-02`
+- [x] Publish with start/end time window — `FR-QZ-03`
+- [x] **Countdown timer + auto-submit on expiry** — `FR-QZ-04`
+- [x] Randomize question/option order — `FR-QZ-05`; max attempts (default 1) — `FR-QZ-07`
+- [x] Topic-wise performance per attempt — `FR-QZ-09`
+- [x] Topic-wise accuracy (% per topic) — `FR-ANL-03`
+- [x] Weak areas = topics < 60% accuracy with ≥ 5 answers — `FR-ANL-04`
 
 ---
 
