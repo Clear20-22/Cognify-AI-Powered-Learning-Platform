@@ -38,10 +38,16 @@ from app.services.ai_service import AIService
 # API router
 from app.api.v1.router import router as api_v1_router
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+# Configure structured logging and (optional) Sentry before anything else logs
+from app.core.monitoring import setup_logging, init_sentry, request_id_var
+
+_boot_settings = get_settings()
+setup_logging(_boot_settings.LOG_LEVEL, _boot_settings.LOG_JSON)
+init_sentry(
+    _boot_settings.SENTRY_DSN,
+    _boot_settings.SENTRY_ENVIRONMENT,
+    _boot_settings.SENTRY_TRACES_SAMPLE_RATE,
+    _boot_settings.APP_VERSION,
 )
 logger = logging.getLogger(__name__)
 
@@ -131,9 +137,23 @@ app.add_middleware(
 async def add_security_headers_and_process_time(request, call_next):
     import time, uuid
     request_id = str(uuid.uuid4())
+    request_id_var.set(request_id)
     start_time = time.time()
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception:
+        logger.exception(
+            "Unhandled error", extra={"method": request.method, "path": request.url.path}
+        )
+        raise
     process_time = time.time() - start_time
+    # Path only (no query string: it can carry user ids); no bodies are ever logged
+    logger.info(
+        "%s %s -> %s (%.0f ms)", request.method, request.url.path, response.status_code,
+        process_time * 1000,
+        extra={"request_id": request_id, "method": request.method, "path": request.url.path,
+               "status": response.status_code, "duration_ms": round(process_time * 1000)},
+    )
     
     # Timing and tracing headers
     response.headers["X-Process-Time"] = f"{process_time:.4f}s"
