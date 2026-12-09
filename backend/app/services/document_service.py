@@ -14,6 +14,7 @@ from bson import ObjectId
 from app.models.document import Document
 from app.pdfReader.extract_pdf import extract_text_from_document, prepare_text_for_llm
 from app.db.base import MongoDataStore
+from app.core.config import get_settings
 
 # FR-DOC-03: below this many characters a file counts as having no extractable text
 MIN_EXTRACTED_CHARS = 10
@@ -32,7 +33,11 @@ class DocumentService:
     
     # Allowed file extensions
     ALLOWED_EXTENSIONS = {".pdf", ".pptx"}
-    MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
+
+    @property
+    def max_file_size(self) -> int:
+        """Upload limit in bytes, from settings.DOCUMENT_MAX_UPLOAD_MB."""
+        return get_settings().DOCUMENT_MAX_UPLOAD_MB * 1024 * 1024
     
     def __init__(self, data_store: MongoDataStore):
         self.data_store = data_store
@@ -76,10 +81,10 @@ class DocumentService:
         file_content = await file.read()
         file_size = len(file_content)
         
-        if file_size > self.MAX_FILE_SIZE:
+        if file_size > self.max_file_size:
             raise HTTPException(
                 status_code=400, 
-                detail=f"File too large. Maximum size: {self.MAX_FILE_SIZE // (1024*1024)} MB"
+                detail=f"File too large. Maximum size: {self.max_file_size // (1024*1024)} MB"
             )
         
         if file_size == 0:

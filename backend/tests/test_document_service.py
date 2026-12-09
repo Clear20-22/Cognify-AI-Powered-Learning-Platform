@@ -47,3 +47,12 @@ async def test_text_still_completes():
     result = _final_set(db)
     assert result["processing_status"] == "completed"
     assert result["extracted_text"].startswith("Real lecture")
+
+
+def test_upload_limit_comes_from_single_setting(test_client, monkeypatch):
+    """S3: backend check and the /upload-limit endpoint share DOCUMENT_MAX_UPLOAD_MB."""
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "DOCUMENT_MAX_UPLOAD_MB", 7)
+    assert test_client.get("/api/documents/upload-limit").json() == {"max_upload_mb": 7}
+    assert DocumentService(MagicMock()).max_file_size == 7 * 1024 * 1024

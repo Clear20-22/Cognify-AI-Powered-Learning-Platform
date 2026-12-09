@@ -59,8 +59,13 @@ class AIService:
         self.active_provider = primary.name if primary.name != "mock" else None
         self.groq_client = getattr(primary, "_client", None) if primary.name == "groq" else None
         self.gemini_model = getattr(primary, "_model", None) if primary.name == "gemini" else None
-        self.groq_model_name = "llama-3.3-70b-versatile"
-        self.gemini_model_name = "gemini-2.0-flash-exp"
+        # Report the models actually configured for the providers (not hard-coded names)
+        settings = get_settings()
+        self.groq_model_name = settings.AI_MODEL_GROQ
+        self.gemini_model_name = settings.AI_MODEL_GEMINI
+        names = [p.name for p in self.chain.providers]
+        self.groq_enabled = "groq" in names
+        self.gemini_enabled = "gemini" in names
 
     def generate_response(self, prompt: str, context: Optional[str] = None) -> str:
         """Generate AI response through provider strategy chain."""
