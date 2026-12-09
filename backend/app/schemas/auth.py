@@ -64,6 +64,10 @@ class SignInRequest(BaseModel):
     )
 
 
+class GoogleSignInRequest(BaseModel):
+    credential: str = Field(..., min_length=32, max_length=4096)
+
+
 class TokenResponse(BaseModel):
     """Schema for JWT token response."""
 

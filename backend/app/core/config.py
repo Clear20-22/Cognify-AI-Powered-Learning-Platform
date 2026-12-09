@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     AUTH_RATE_LIMIT_WINDOW_MINUTES: int = 10
     SIGNIN_FAILED_PER_IP: int = 30
     SIGNUP_PER_IP: int = 50
+    GOOGLE_CLIENT_ID: str = ""
 
     # AI Service Settings
     GROQ_API_KEY: Optional[str] = None

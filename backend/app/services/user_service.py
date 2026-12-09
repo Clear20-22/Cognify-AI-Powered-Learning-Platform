@@ -3,6 +3,7 @@ User Service - Handles user-related operations
 """
 
 import logging
+from secrets import token_urlsafe
 from typing import Optional, Dict, Any, List
 from datetime import datetime, timedelta
 from app.core.config import get_settings
@@ -10,6 +11,13 @@ from app.core.security import hash_password, verify_password, create_access_toke
 from app.core.utils import generate_uuid, sanitize_dict
 from app.db.base import MongoDataStore
 from app.models.user import UserRole
+
+try:
+    from google.auth.transport import requests as google_requests
+    from google.oauth2 import id_token as google_id_token
+except ImportError:
+    google_requests = None
+    google_id_token = None
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +70,63 @@ class UserService:
 
     def __init__(self, data_store: MongoDataStore):
         self.data_store = data_store
+
+    async def authenticate_google(self, credential: str) -> Dict[str, Any]:
+        """Verify a Google ID token and create or sign in to a Cognify account (A7)."""
+        settings = get_settings()
+        if not settings.GOOGLE_CLIENT_ID:
+            raise ValueError("Google sign-in is not configured")
+        if google_id_token is None or google_requests is None:
+            raise RuntimeError("Google authentication dependency is not installed")
+
+        try:
+            claims = google_id_token.verify_oauth2_token(
+                credential,
+                google_requests.Request(),
+                settings.GOOGLE_CLIENT_ID,
+            )
+        except Exception as exc:
+            logger.warning("Google ID token verification failed")
+            raise ValueError("Invalid Google credential") from exc
+
+        if claims.get("email_verified") is not True:
+            raise ValueError("Google account email is not verified")
+
+        email = str(claims["email"]).strip().lower()
+        full_name = str(claims.get("name") or email.split("@")[0]).strip()
+        user = await self.data_store.get_user_by_email(email)
+
+        if not user:
+            user_id = f"user_{generate_uuid()}"
+            role = UserRole.ADMIN if email in _admin_emails() else UserRole.STUDENT
+            user_data = {
+                "email": email,
+                "full_name": full_name[:100],
+                "hashed_password": hash_password(token_urlsafe(48)),
+                "role": role.value,
+                "created_at": datetime.now().isoformat(),
+                "is_active": True,
+                "auth_provider": "google",
+                "google_subject": claims.get("sub"),
+                "preferences": {},
+                "learning_stats": {},
+            }
+            user = await self.data_store.add_user(user_id, user_data)
+        elif not user.get("is_active", True):
+            raise AccountDisabledError("This account has been deactivated. Contact an administrator.")
+
+        user_id = str(user.get("id") or user.get("_id"))
+        role = get_user_role(user)
+        if email in _admin_emails() and role != UserRole.ADMIN:
+            role = UserRole.ADMIN
+            user = await self.data_store.update_user(user_id, {"role": role.value}) or user
+        access_token = self._build_token(user_id, email, role)
+        return {
+            "success": True,
+            "user": self._safe(user),
+            "access_token": access_token,
+            "token_type": "bearer",
+        }
 
     def _build_token(self, user_id: str, email: str, role: UserRole) -> str:
         """Create a JWT carrying the user identifier and role (FR-AUTH-06)."""

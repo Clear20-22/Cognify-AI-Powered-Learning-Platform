@@ -13,6 +13,7 @@ from app.schemas.auth import (
     CurrentUserResponse,
     ProfileUpdateRequest,
     ChangePasswordRequest,
+    GoogleSignInRequest,
 )
 from app.services.user_service import UserService, AccountLockedError, AccountDisabledError
 from app.api.deps import get_user_service, get_current_active_user
@@ -153,6 +154,32 @@ async def sign_in(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to sign in. Please try again."
+        )
+
+
+@router.post("/google", response_model=TokenResponse)
+async def sign_in_with_google(
+    request: GoogleSignInRequest,
+    http_request: Request,
+    user_service: UserService = Depends(get_user_service),
+):
+    """Verify a Google credential and create or sign in to the Cognify account (A7)."""
+    key = _check_ip_limit("google-signin", http_request, get_settings().SIGNUP_PER_IP)
+    auth_rate_limiter.hit(key, get_settings().AUTH_RATE_LIMIT_WINDOW_MINUTES * 60)
+    try:
+        result = await user_service.authenticate_google(request.credential)
+        return _token_response(result)
+    except AccountDisabledError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
+    except Exception as e:
+        logger.error("Google sign-in error: %s", e)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to sign in with Google.",
         )
 
 

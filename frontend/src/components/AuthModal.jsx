@@ -26,7 +26,7 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
     role: "student",
   });
 
-  const { signUp, signIn } = useAuth();
+  const { signUp, signIn, signInWithGoogle } = useAuth();
 
   const handleInputChange = (e) => {
     setFormData({
@@ -136,8 +136,52 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
     try {
       setLoading(true);
       setError(null);
-      // TODO: Implement social auth when ready
-      setError(`${provider} authentication coming soon!`);
+      if (provider !== "google") {
+        setError(`${provider} authentication coming soon!`);
+        return;
+      }
+
+      const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+      if (!clientId) {
+        setError("Google sign-in is not configured.");
+        return;
+      }
+
+      await new Promise((resolve, reject) => {
+        if (window.google?.accounts?.id) {
+          resolve();
+          return;
+        }
+        const script = document.createElement("script");
+        script.src = "https://accounts.google.com/gsi/client";
+        script.async = true;
+        script.defer = true;
+        script.onload = resolve;
+        script.onerror = () => reject(new Error("Could not load Google sign-in."));
+        document.head.appendChild(script);
+      });
+
+      await new Promise((resolve, reject) => {
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: async (response) => {
+            const result = await signInWithGoogle(response.credential);
+            if (result.error) {
+              setError(result.error.message);
+              reject(new Error(result.error.message));
+            } else {
+              if (onSuccess) onSuccess();
+              else if (onClose) onClose();
+              resolve();
+            }
+          },
+        });
+        window.google.accounts.id.prompt((notification) => {
+          if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
+            reject(new Error("Google sign-in was cancelled or unavailable."));
+          }
+        });
+      });
     } catch (err) {
       setError("An unexpected error occurred");
       console.error("Auth error:", err);
