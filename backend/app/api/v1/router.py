@@ -15,6 +15,10 @@ router.include_router(exams.router, tags=["Exams"])
 router.include_router(notes.router, tags=["Notes"])
 router.include_router(documents.router, tags=["Documents"])
 
+# SOJIB: AI usage and daily limits (S4)
+from app.api.v1 import usage
+router.include_router(usage.router, tags=["AI Usage"])
+
 # ARIK — Course Management (FR-CRS)
 from app.api.v1 import courses
 router.include_router(courses.router, tags=["Courses"])

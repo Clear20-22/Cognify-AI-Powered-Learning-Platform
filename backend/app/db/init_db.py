@@ -23,6 +23,7 @@ class InMemoryDataStore(IDataStore):
         self.classroom_announcements: Dict[str, Dict[str, Any]] = {}
         self.submissions: Dict[str, Dict[str, Any]] = {}
         self.files: Dict[str, Dict[str, Any]] = {}
+        self.ai_usage: Dict[str, Dict[str, Any]] = {}
     # User methods
     async def add_user(self, user_id: str, user_data: Dict[str, Any]) -> Dict[str, Any]:
         user_data["id"] = user_id
@@ -281,3 +282,20 @@ class InMemoryDataStore(IDataStore):
 
     async def delete_file(self, file_id: str) -> bool:
         return self.files.pop(file_id, None) is not None
+
+    # AI usage (SOJIB - S4)
+    async def add_ai_usage(
+        self, user_id: str, day: str, feature: str, tokens_in: int, tokens_out: int
+    ) -> None:
+        rec = self.ai_usage.setdefault(
+            f"{user_id}:{day}",
+            {"user_id": user_id, "day": day, "requests": 0, "tokens_in": 0,
+             "tokens_out": 0, "by_feature": {}},
+        )
+        rec["requests"] += 1
+        rec["tokens_in"] += tokens_in
+        rec["tokens_out"] += tokens_out
+        rec["by_feature"][feature] = rec["by_feature"].get(feature, 0) + 1
+
+    async def get_ai_usage(self, user_id: str, day: str) -> Dict[str, Any]:
+        return dict(self.ai_usage.get(f"{user_id}:{day}", {}))
