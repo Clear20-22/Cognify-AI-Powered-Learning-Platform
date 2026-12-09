@@ -98,6 +98,14 @@ def test_chat_endpoint_rate_limit_per_user(test_client, make_user, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "AI_RATE_LIMIT_PER_HOUR", 2)
 
+    # Never call the real AI provider: the test must pass with or without an API key.
+    from app.services.ai_service import AIService
+
+    async def fake_response(self, prompt, context=None, timeout=None):
+        return "mocked answer"
+
+    monkeypatch.setattr(AIService, "generate_response_async", fake_response)
+
     _, headers1 = make_user("rl1@example.com")
     _, headers2 = make_user("rl2@example.com")
     for i in range(2):
