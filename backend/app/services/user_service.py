@@ -70,6 +70,23 @@ def _parse_time(value: Optional[str]) -> Optional[datetime]:
     """Parse an ISO timestamp stored on a user document."""
     if not value:
         return None
+
+
+def _json_safe(value: Any) -> Any:
+    """Convert Mongo/ObjectId/datetime values into JSON-safe export values."""
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, tuple):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, (datetime,)):
+        return value.isoformat()
+    if isinstance(value, (bytes, bytearray)):
+        return None
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
     try:
         return datetime.fromisoformat(value)
     except (TypeError, ValueError):
@@ -101,6 +118,32 @@ class UserService:
         if not verify_password(password, hashed_password):
             raise ValueError("Password is incorrect")
 
+        notes = await self.data_store.get_user_notes(user_id, limit=10000)
+        for note in notes:
+            await self.data_store.delete_note(str(note.get("id") or note.get("_id")))
+
+        if hasattr(self.data_store, "delete_chats_by_user"):
+            await self.data_store.delete_chats_by_user(user_id)
+
+        exams = await self.data_store.get_user_exams(user_id)
+        for exam in exams:
+            await self.data_store.delete_exam(str(exam.get("id") or exam.get("_id")))
+
+        documents = await self.data_store.list_documents(user_id, limit=10000)
+        for document in documents:
+            for file_key in ("gridfs_id", "file_id"):
+                file_id = document.get(file_key)
+                if file_id:
+                    await self.data_store.delete_document_file(str(file_id))
+            await self.data_store.delete_document(str(document.get("id") or document.get("_id")), user_id)
+
+        await self.data_store.delete_quiz_attempts({"user_id": user_id})
+        await self.data_store.delete_quiz_attempts({"student_id": user_id})
+        await self.data_store.delete_submissions({"user_id": user_id})
+        await self.data_store.delete_submissions({"student_id": user_id})
+        await self.data_store.delete_document_quiz_attempts_by_user(user_id)
+        await self.data_store.delete_ai_usage_by_user(user_id)
+
         await self.data_store.update_user(
             user_id,
             {
@@ -123,25 +166,37 @@ class UserService:
             raise ValueError("User not found")
 
         safe_user = self._safe(user)
-        notes = await self.data_store.get_user_notes(user_id, limit=1000)
+        notes = await self.data_store.get_user_notes(user_id, limit=10000)
         chats = await self.data_store.get_user_chats(user_id)
         exams = await self.data_store.get_user_exams(user_id)
+        documents = await self.data_store.list_documents(user_id, limit=10000)
+        quiz_attempts = await self.data_store.list_quiz_attempts({"user_id": user_id}, limit=10000)
+        quiz_attempts += await self.data_store.list_quiz_attempts({"student_id": user_id}, limit=10000)
+        submissions = await self.data_store.list_submissions({"user_id": user_id}, limit=10000)
+        submissions += await self.data_store.list_submissions({"student_id": user_id}, limit=10000)
+        document_quiz_attempts = await self.data_store.list_document_quiz_attempts(user_id)
+        ai_usage = await self.data_store.list_ai_usage(user_id)
 
         return {
-            "exported_at": datetime.now().isoformat(),
+            "exported_at": _json_safe(datetime.now()),
             "profile": {
-                "id": safe_user.get("id") or safe_user.get("_id"),
-                "email": safe_user.get("email"),
-                "full_name": safe_user.get("full_name"),
-                "role": safe_user.get("role"),
-                "created_at": safe_user.get("created_at"),
-                "consent": safe_user.get("consent"),
-                "consent_version": safe_user.get("consent_version"),
-                "consent_accepted_at": safe_user.get("consent_accepted_at"),
+                "id": _json_safe(safe_user.get("id") or safe_user.get("_id")),
+                "email": _json_safe(safe_user.get("email")),
+                "full_name": _json_safe(safe_user.get("full_name")),
+                "role": _json_safe(safe_user.get("role")),
+                "created_at": _json_safe(safe_user.get("created_at")),
+                "consent": _json_safe(safe_user.get("consent")),
+                "consent_version": _json_safe(safe_user.get("consent_version")),
+                "consent_accepted_at": _json_safe(safe_user.get("consent_accepted_at")),
             },
-            "notes": [sanitize_dict(note) for note in notes],
-            "chats": [sanitize_dict(chat) for chat in chats],
-            "exams": [sanitize_dict(exam) for exam in exams],
+            "notes": [_json_safe(sanitize_dict(note)) for note in notes],
+            "chats": [_json_safe(sanitize_dict(chat)) for chat in chats],
+            "exams": [_json_safe(sanitize_dict(exam)) for exam in exams],
+            "documents": [_json_safe(sanitize_dict(document)) for document in documents],
+            "quiz_attempts": [_json_safe(attempt) for attempt in quiz_attempts],
+            "submissions": [_json_safe(submission) for submission in submissions],
+            "document_quiz_attempts": [_json_safe(attempt) for attempt in document_quiz_attempts],
+            "ai_usage": [_json_safe(record) for record in ai_usage],
         }
 
     async def create_user(
@@ -152,8 +207,7 @@ class UserService:
         role: UserRole = UserRole.STUDENT,
         self_signup: bool = False,
         teacher_invite_code: Optional[str] = None,
-        consent: bool = True,
-        consent_version: str = "2026-12-09"
+        consent: bool = False
     ) -> Dict[str, Any]:
         """
         Create a new user with email and password.
@@ -205,7 +259,7 @@ class UserService:
                 "created_at": datetime.now().isoformat(),
                 "is_active": True,
                 "consent": True,
-                "consent_version": consent_version,
+                "consent_version": get_settings().CONSENT_VERSION,
                 "consent_accepted_at": datetime.now().isoformat(),
                 "teacher_request": teacher_request,
                 "preferences": {},

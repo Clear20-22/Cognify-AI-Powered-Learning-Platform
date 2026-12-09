@@ -13,6 +13,7 @@ import AuthModal from "./components/AuthModal";
 import Courses from "./components/Courses";
 import CourseDetail from "./components/CourseDetail";
 import ProfileSettings from "./components/ProfileSettings";
+import PolicyPage from "./components/PolicyPage";
 import AdminUsers from "./components/AdminUsers";
 import Assignments from "./components/Assignments";
 import Classrooms from "./components/Classrooms";
@@ -229,6 +230,8 @@ function AppContent() {
             )
           }
         />
+        <Route path="/privacy-policy" element={<PolicyPage />} />
+        <Route path="/terms" element={<PolicyPage />} />
         {/* Masum: each live page enforces its account role. */}
         <Route path="/live" element={user ? <LiveQuiz /> : <Navigate to="/" replace />} />
         <Route path="/live/host" element={user ? <LiveQuizHost /> : <Navigate to="/" replace />} />

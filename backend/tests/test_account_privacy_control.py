@@ -31,6 +31,14 @@ def test_signup_rejects_missing_consent(test_client):
     assert response.status_code == 422
 
 
+def test_signup_requires_consent_field(test_client):
+    response = test_client.post(
+        "/api/auth/signup",
+        json={"email": "omitted-consent@test.com", "password": PASSWORD, "fullName": "Consent User"},
+    )
+    assert response.status_code == 422
+
+
 def test_account_export_returns_owned_data(test_client):
     signup(test_client, "export@test.com")
     response = signin(test_client, "export@test.com")

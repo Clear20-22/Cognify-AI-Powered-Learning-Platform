@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "your-secret-key-change-this-in-production"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+    CONSENT_VERSION: str = "2026-12-09"
 
     # Access Control (RBAC)
     # Comma-separated emails that are granted the admin role on sign-up/sign-in.

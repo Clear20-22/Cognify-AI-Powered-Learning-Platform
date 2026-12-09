@@ -15,8 +15,7 @@ class SignUpRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128, description="User password (min 8 chars, upper + lower + digit)")
     fullName: str = Field(..., min_length=1, max_length=100, description="User full name")
     role: UserRole = Field(default=UserRole.STUDENT, description="Account role: student or teacher")
-    consent: bool = Field(default=True, description="Accepted Privacy Policy and Terms of Service")
-    consent_version: str = Field(default="2026-12-09", max_length=32)
+    consent: bool = Field(..., description="Accepted Privacy Policy and Terms of Service")
     teacherInviteCode: Optional[str] = Field(
         None, max_length=64,
         description="Optional institution invite code; without it a teacher sign-up waits for admin approval (A4)"

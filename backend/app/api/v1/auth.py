@@ -100,7 +100,6 @@ async def sign_up(
             full_name=request.fullName,
             role=request.role,
             consent=request.consent,
-            consent_version=request.consent_version,
             self_signup=True,
             teacher_invite_code=request.teacherInviteCode
         )

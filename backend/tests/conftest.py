@@ -76,7 +76,7 @@ def make_user(test_client):
     def _make(email: str):
         res = test_client.post(
             "/api/auth/signup",
-            json={"email": email, "password": "SecurePass123", "fullName": "Test User"},
+            json={"email": email, "password": "SecurePass123", "fullName": "Test User", "consent": True},
         )
         assert res.status_code == 200, res.text
         data = res.json()

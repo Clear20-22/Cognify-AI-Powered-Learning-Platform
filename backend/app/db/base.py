@@ -71,6 +71,9 @@ class IDataStore(ABC):
     async def get_user_chats(self, user_id: str) -> List[Dict[str, Any]]: ...
 
     @abstractmethod
+    async def delete_chats_by_user(self, user_id: str) -> int: ...
+
+    @abstractmethod
     async def update_chat(self, chat_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]: ...
 
     # Exam methods
@@ -175,6 +178,12 @@ class IDataStore(ABC):
     @abstractmethod
     async def get_ai_usage(self, user_id: str, day: str) -> Dict[str, Any]: ...
 
+    @abstractmethod
+    async def list_ai_usage(self, user_id: str) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def delete_ai_usage_by_user(self, user_id: str) -> int: ...
+
     # Documents (SOJIB - issue #12): records, file bytes and quiz attempts that work on
     # every store, so the documents module does not need MongoDB/GridFS directly
     @abstractmethod
@@ -208,6 +217,12 @@ class IDataStore(ABC):
 
     @abstractmethod
     async def get_latest_document_quiz_attempt(self, doc_id: str, user_id: str) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def list_document_quiz_attempts(self, user_id: str) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def delete_document_quiz_attempts_by_user(self, user_id: str) -> int: ...
 
     # Teacher quiz methods (MIM — FR-QZ)
     @abstractmethod
@@ -354,6 +369,10 @@ class MongoDataStore(BaseRepository, IDataStore):
     
     async def get_user_chats(self, user_id: str) -> List[Dict]:
         return await self.list("chats", {"user_id": user_id})
+
+    async def delete_chats_by_user(self, user_id: str) -> int:
+        result = await self.db["chats"].delete_many({"user_id": user_id})
+        return result.deleted_count
     
     async def update_chat(self, chat_id: str, updates: Dict) -> Optional[Dict]:
         return await self.update("chats", chat_id, updates)
@@ -489,6 +508,14 @@ class MongoDataStore(BaseRepository, IDataStore):
         doc = await self.db.ai_usage.find_one({"_id": f"{user_id}:{day}"})
         return dict(doc) if doc else {}
 
+    async def list_ai_usage(self, user_id: str) -> List[Dict[str, Any]]:
+        cursor = self.db.ai_usage.find({"user_id": user_id}).sort("day", -1)
+        return await cursor.to_list(length=5000)
+
+    async def delete_ai_usage_by_user(self, user_id: str) -> int:
+        result = await self.db.ai_usage.delete_many({"user_id": user_id})
+        return result.deleted_count
+
     # Documents (SOJIB - issue #12). Same collections, GridFS ids and record shape as before.
     async def add_document(self, data: Dict[str, Any]) -> Dict[str, Any]:
         await self.db.documents.insert_one(dict(data))
@@ -534,6 +561,14 @@ class MongoDataStore(BaseRepository, IDataStore):
         return await self.db.quiz_attempts.find_one(
             {"document_id": doc_id, "user_id": user_id}, sort=[("created_at", -1)]
         )
+
+    async def list_document_quiz_attempts(self, user_id: str) -> List[Dict[str, Any]]:
+        cursor = self.db.quiz_attempts.find({"user_id": user_id}).sort("created_at", -1)
+        return await cursor.to_list(length=5000)
+
+    async def delete_document_quiz_attempts_by_user(self, user_id: str) -> int:
+        result = await self.db.quiz_attempts.delete_many({"user_id": user_id})
+        return result.deleted_count
 
     # Teacher quiz methods (MIM — FR-QZ). "course_quiz_attempts" is separate from the
     # document "quiz_attempts" collection used by documents.py.
