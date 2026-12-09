@@ -296,7 +296,7 @@ study those topics with the AI.*
 - [x] 🔴 **S3** One upload limit for documents from a single config value; fix stale model names in `/health` — `W22, W14` *(0.5 d)*
 - [x] **S4** Per-user AI usage/cost tracking + free vs Pro daily limits (backend contract for A/Arik) — `W13` *(3 d)*
 - [x] **S5** Citations in AI answers: which document and page the answer came from — `W11` *(3 d)*
-- [ ] **S6** OCR for scanned PDFs (Bangla + English) — `W15` *(4 d)*
+- [x] **S6** OCR for scanned PDFs (Bangla + English) — `W15` *(4 d)*
 - [ ] **S7** Validate AI-generated quiz questions (one correct answer, answer key consistent) — `W12` *(2 d)*
 
 **Exposes:** `GET /api/ai/usage` (remaining quota, plan) for S4 — Arik and Mim consume it.
