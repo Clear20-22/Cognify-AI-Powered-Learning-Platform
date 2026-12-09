@@ -284,7 +284,7 @@ study those topics with the AI.*
 - [ ] 🔴 **A1** Password reset by email link + email verification on signup — `W1, W2` *(4 d)*
 - [x] 🔴 **A2** Restore `FR-AUTH-03`: min 8 chars, upper + lower + digit, in signup and change-password — `W3` *(0.5 d)*
 - [x] 🔴 **A3** Confirm login lockout covers every login path; add per-IP rate-limit — `W6` *(1 d)*
-- [ ] 🔴 **A4** Teacher role needs admin approval or an institution invite code — `W4` *(2 d)*
+- [x] 🔴 **A4** Teacher role needs admin approval or an institution invite code — `W4` *(2 d)*
 - [ ] 🔴 **A5** Shorter access token + refresh token in an httpOnly cookie; "log out everywhere" — `W5` *(3 d)*
 - [ ] 🔴 **A6** Consent checkbox at signup (links to Privacy Policy/Terms); account delete + data export — `W8, W9` *(2 d)*
 - [ ] **A7** Sign in with Google — `W7` *(2 d)*

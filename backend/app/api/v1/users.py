@@ -11,6 +11,7 @@ from app.schemas.user import (
     UserSummary,
     UserStatusUpdate,
     UserRoleUpdate,
+    TeacherRequestDecision,
 )
 from app.services.user_service import UserService
 from app.api.deps import get_user_service, get_current_active_user, require_role
@@ -79,7 +80,8 @@ async def list_users(
             full_name=user.get("full_name", ""),
             role=user["role"],
             is_active=user.get("is_active", True),
-            created_at=user.get("created_at")
+            created_at=user.get("created_at"),
+            teacher_request=user.get("teacher_request")
         )
         for user in users
     ]
@@ -148,6 +150,26 @@ async def update_user_role(
         )
 
     user = await user_service.set_role(user_id, request.role)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found"
+        )
+    return UserResponse(**user)
+
+
+@router.patch("/{user_id}/teacher-request", response_model=UserResponse)
+async def decide_teacher_request(
+    user_id: str,
+    request: TeacherRequestDecision,
+    admin: dict = Depends(require_role(UserRole.ADMIN)),
+    user_service: UserService = Depends(get_user_service)
+):
+    """Approve (user becomes a teacher) or decline a pending teacher sign-up (admin only, A4)."""
+    try:
+        user = await user_service.decide_teacher_request(user_id, request.approve)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     if not user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
