@@ -12,6 +12,7 @@ import {
   Bars3Icon,
   PlusIcon,
   BuildingLibraryIcon,
+  RectangleStackIcon,
   PresentationChartBarIcon,
   ShieldCheckIcon,
 } from "@heroicons/react/24/outline";
@@ -88,6 +89,7 @@ function Dashboard({ onNavigate }) {
   ];
   if (!isDemo) {
     quickActions.push({ id: "classrooms", icon: BuildingLibraryIcon, title: "Classrooms", description: "Join classes, see assignments and live quizzes", color: "from-teal-500 to-teal-600" });
+    quickActions.push({ id: "courses", icon: RectangleStackIcon, title: "Courses", description: "Browse, enroll in or create courses", color: "from-red-500 to-rose-600" });
   }
   if (!isDemo && hasRole("teacher", "admin")) {
     quickActions.push({ id: "teacher", icon: PresentationChartBarIcon, title: "Teacher Dashboard", description: "Track submissions and student progress", color: "from-indigo-500 to-indigo-600" });

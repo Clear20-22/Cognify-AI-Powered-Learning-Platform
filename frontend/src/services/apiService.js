@@ -592,6 +592,83 @@ class ApiService {
     });
   }
 
+  // Teacher quiz API methods (MIM — FR-QZ-01..09, FR-ANL-03/04)
+  async quizRequest(path, { method = 'GET', body } = {}) {
+    const response = await fetch(`${this.baseURL}/api/quizzes${path}`, {
+      method,
+      headers: this.authHeaders('Sign in to use quizzes'),
+      body: body && JSON.stringify(body)
+    });
+    if (response.status === 204) return null;
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      if (response.status === 401) {
+        this.invalidateSession();
+        throw new Error('Your session expired. Please sign in again.');
+      }
+      const detail = data && (typeof data.detail === 'string' ? data.detail : data.detail?.[0]?.msg);
+      throw new Error(detail || `HTTP error! status: ${response.status}`);
+    }
+    return data;
+  }
+
+  async listQuizzes(courseId = '') {
+    return this.quizRequest(courseId ? `?course_id=${encodeURIComponent(courseId)}` : '');
+  }
+
+  async getQuiz(quizId) {
+    return this.quizRequest(`/${encodeURIComponent(quizId)}`);
+  }
+
+  async createQuiz(fields) {
+    return this.quizRequest('', { method: 'POST', body: fields });
+  }
+
+  async updateQuiz(quizId, fields) {
+    return this.quizRequest(`/${encodeURIComponent(quizId)}`, { method: 'PATCH', body: fields });
+  }
+
+  async publishQuiz(quizId, startAt, endAt) {
+    return this.quizRequest(`/${encodeURIComponent(quizId)}/publish`, {
+      method: 'POST',
+      body: { start_at: startAt, end_at: endAt }
+    });
+  }
+
+  async deleteQuiz(quizId) {
+    return this.quizRequest(`/${encodeURIComponent(quizId)}`, { method: 'DELETE' });
+  }
+
+  async startQuizAttempt(quizId) {
+    return this.quizRequest(`/${encodeURIComponent(quizId)}/attempts`, { method: 'POST' });
+  }
+
+  async listQuizAttempts(quizId) {
+    return this.quizRequest(`/${encodeURIComponent(quizId)}/attempts`);
+  }
+
+  async getQuizAttempt(attemptId) {
+    return this.quizRequest(`/attempts/${encodeURIComponent(attemptId)}`);
+  }
+
+  async saveQuizAnswers(attemptId, answers) {
+    return this.quizRequest(`/attempts/${encodeURIComponent(attemptId)}/answers`, {
+      method: 'PUT',
+      body: { answers }
+    });
+  }
+
+  async submitQuizAttempt(attemptId, answers) {
+    return this.quizRequest(`/attempts/${encodeURIComponent(attemptId)}/submit`, {
+      method: 'POST',
+      body: { answers }
+    });
+  }
+
+  async getTopicAnalytics() {
+    return this.quizRequest('/analytics/topics');
+  }
+
   // Assignment API methods (FR-ASG-01..08)
   // `body` is either a plain object (sent as JSON) or FormData (multipart, for files).
   async assignmentRequest(path, { method = 'GET', body } = {}) {

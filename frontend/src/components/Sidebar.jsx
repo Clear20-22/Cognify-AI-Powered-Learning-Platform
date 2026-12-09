@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   ChatBubbleLeftRightIcon,
   DocumentTextIcon,
@@ -13,6 +13,8 @@ import {
   ShieldCheckIcon,
   PresentationChartBarIcon,
   ArrowRightStartOnRectangleIcon,
+  ClipboardDocumentCheckIcon,
+  RectangleStackIcon,
 } from "@heroicons/react/24/outline";
 import { useAuth } from "../hooks/useAuth.jsx";
 import Avatar from "./Avatar";
@@ -22,13 +24,19 @@ import UnreadBadge from "./UnreadBadge";
 // GitHub-style account sidebar:
 //   identity (avatar + name) -> Profile -> app pages -> role pages -> Sign out
 function Sidebar({
-  sidebarOpen,
-  setSidebarOpen,
+  sidebarOpen: sidebarOpenProp,
+  setSidebarOpen: setSidebarOpenProp,
   onNavigate,
   currentPage = "dashboard",
   theme = "white",
 }) {
   const { user, hasRole, isDemo, signOut } = useAuth();
+  // Pages that do not pass sidebarOpen/setSidebarOpen (e.g. Courses) get a
+  // self-managed sidebar plus a spacer so their content is not hidden under it.
+  const isControlled = typeof setSidebarOpenProp === "function";
+  const [ownOpen, setOwnOpen] = useState(true);
+  const sidebarOpen = isControlled ? sidebarOpenProp : ownOpen;
+  const setSidebarOpen = isControlled ? setSidebarOpenProp : setOwnOpen;
   const { counts, unreadChatIds } = useUnreadBadges();
 
   const displayName = user?.name || user?.email?.split("@")[0] || "Guest";
@@ -51,6 +59,8 @@ function Sidebar({
   // Account pages, shown by role (FR-AUTH-07). Demo sessions have no account.
   if (!isDemo) {
     mainItems.push({ id: "classrooms", icon: BuildingLibraryIcon, label: "Classrooms" });
+    mainItems.push({ id: "courses", icon: RectangleStackIcon, label: "Courses" });
+    mainItems.push({ id: "quizzes", icon: ClipboardDocumentCheckIcon, label: "Quizzes" });
   }
   groups.push(mainItems);
 
@@ -104,6 +114,14 @@ function Sidebar({
 
   return (
     <>
+      {!isControlled && (
+        <div
+          aria-hidden="true"
+          className={`hidden lg:block flex-shrink-0 transition-all duration-300 ${
+            sidebarOpen ? "w-64" : "w-16"
+          }`}
+        />
+      )}
       {/* Mobile Sidebar Overlay */}
       {sidebarOpen && (
         <div
