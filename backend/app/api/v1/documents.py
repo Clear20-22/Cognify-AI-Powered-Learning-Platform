@@ -10,7 +10,9 @@ import os
 import uuid
 from datetime import datetime
 
-from app.api.deps import get_document_service, get_ai_service, get_current_user
+from app.api.deps import get_document_service, get_ai_service, get_current_user, get_usage_service
+from app.api.v1.usage import quota_exceeded_http
+from app.services.usage_service import AIQuotaExceededError, UsageService
 from app.schemas.document import (
     DocumentUploadResponse,
     DocumentResponse,
@@ -316,7 +318,8 @@ async def process_document(
     user_id: Optional[str] = Query(None),
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
     doc_service: DocumentService = Depends(get_document_service),
-    ai_service: AIService = Depends(get_ai_service)
+    ai_service: AIService = Depends(get_ai_service),
+    usage_service: UsageService = Depends(get_usage_service),
 ):
     """
     Process a document with AI.
@@ -348,6 +351,8 @@ async def process_document(
         if not chunks:
             raise HTTPException(status_code=400, detail="No text extracted from document")
         
+        await usage_service.enforce(effective_user_id)
+
         # Process based on action
         result = {}
         if request.action == "generate_notes":
@@ -374,6 +379,10 @@ async def process_document(
 
         else:
             raise HTTPException(status_code=400, detail=f"Unknown action: {request.action}")
+
+        await usage_service.record(
+            effective_user_id, f"document_{request.action}", "\n\n".join(chunks[:3]), str(result)
+        )
         
         return DocumentProcessResponse(
             success=True,
@@ -381,6 +390,8 @@ async def process_document(
             result=result,
             message="Document processed successfully"
         )
+    except AIQuotaExceededError as e:
+        raise quota_exceeded_http(e)
     except HTTPException:
         raise
     except Exception as e:
@@ -399,7 +410,8 @@ async def ask_document(
     user_id: Optional[str] = Query(None),
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
     doc_service: DocumentService = Depends(get_document_service),
-    ai_service: AIService = Depends(get_ai_service)
+    ai_service: AIService = Depends(get_ai_service),
+    usage_service: UsageService = Depends(get_usage_service),
 ):
     """
     Ask a question about a document; the answer is grounded in its text (FR-DOC-07).
@@ -429,8 +441,12 @@ async def ask_document(
             raise HTTPException(status_code=400, detail="No text extracted from document")
 
         enforce_ai_rate_limit(f"ai_user:{effective_user_id}")
+        await usage_service.enforce(effective_user_id)
         answer, grounded = await ai_service.answer_document_question(question, chunks)
+        await usage_service.record(effective_user_id, "document_ask", question, answer)
         return DocumentAskResponse(success=True, answer=answer, grounded=grounded)
+    except AIQuotaExceededError as e:
+        raise quota_exceeded_http(e)
     except AIRateLimitError as e:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,

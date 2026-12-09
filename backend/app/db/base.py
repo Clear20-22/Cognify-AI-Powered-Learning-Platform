@@ -166,6 +166,15 @@ class IDataStore(ABC):
     @abstractmethod
     async def delete_file(self, file_id: str) -> bool: ...
 
+    # AI usage (SOJIB - S4): one counter record per user per UTC day
+    @abstractmethod
+    async def add_ai_usage(
+        self, user_id: str, day: str, feature: str, tokens_in: int, tokens_out: int
+    ) -> None: ...
+
+    @abstractmethod
+    async def get_ai_usage(self, user_id: str, day: str) -> Dict[str, Any]: ...
+
     # Teacher quiz methods (MIM — FR-QZ)
     @abstractmethod
     async def add_quiz(self, quiz_id: str, data: Dict[str, Any]) -> Dict[str, Any]: ...
@@ -424,6 +433,27 @@ class MongoDataStore(BaseRepository, IDataStore):
             return True
         except Exception:
             return False
+
+    async def add_ai_usage(
+        self, user_id: str, day: str, feature: str, tokens_in: int, tokens_out: int
+    ) -> None:
+        await self.db.ai_usage.update_one(
+            {"_id": f"{user_id}:{day}"},
+            {
+                "$inc": {
+                    "requests": 1,
+                    "tokens_in": tokens_in,
+                    "tokens_out": tokens_out,
+                    f"by_feature.{feature}": 1,
+                },
+                "$setOnInsert": {"user_id": user_id, "day": day},
+            },
+            upsert=True,
+        )
+
+    async def get_ai_usage(self, user_id: str, day: str) -> Dict[str, Any]:
+        doc = await self.db.ai_usage.find_one({"_id": f"{user_id}:{day}"})
+        return dict(doc) if doc else {}
 
     # Teacher quiz methods (MIM — FR-QZ). "course_quiz_attempts" is separate from the
     # document "quiz_attempts" collection used by documents.py.

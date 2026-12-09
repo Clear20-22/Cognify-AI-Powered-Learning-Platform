@@ -14,6 +14,9 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 # fall back to the in-memory store. Set before importing main so load_dotenv()
 # (which does not override existing variables) cannot load the real URI.
 os.environ["MONGODB_URI"] = ""
+# Same for AI keys: tests must never call a real provider (slow, costs quota).
+os.environ["GROQ_API_KEY"] = ""
+os.environ["GEMINI_API_KEY"] = ""
 
 from main import app
 from app.db.init_db import InMemoryDataStore

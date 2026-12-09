@@ -15,7 +15,9 @@ from app.schemas.chat import (
 )
 from app.services.ai_service import AITimeoutError, AIRateLimitError, enforce_ai_rate_limit
 from app.services.chat_service import ChatService
-from app.api.deps import get_chat_service
+from app.api.deps import get_chat_service, get_usage_service
+from app.api.v1.usage import quota_exceeded_http
+from app.services.usage_service import AIQuotaExceededError, UsageService
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -32,7 +34,8 @@ def _ai_rate_limit_key(http_request: Request, user_id: str | None) -> str:
 async def send_message(
     request: ChatRequest,
     http_request: Request,
-    chat_service: ChatService = Depends(get_chat_service)
+    chat_service: ChatService = Depends(get_chat_service),
+    usage_service: UsageService = Depends(get_usage_service),
 ):
     """
     Send a message and get an AI response.
@@ -48,6 +51,8 @@ async def send_message(
             )
 
         enforce_ai_rate_limit(_ai_rate_limit_key(http_request, request.user_id))
+        if request.user_id:
+            await usage_service.enforce(request.user_id)
         
         logger.info(f"💬 Processing chat message: {request.message[:50]}...")
         
@@ -57,9 +62,15 @@ async def send_message(
             context=request.context,
             chat_id=request.chat_id if hasattr(request, 'chat_id') else None
         )
+        if request.user_id:
+            await usage_service.record(
+                request.user_id, "chat", request.message, result.get("response")
+            )
         
         return ChatResponse(**result)
         
+    except AIQuotaExceededError as e:
+        raise quota_exceeded_http(e)
     except AIRateLimitError as e:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -85,7 +96,8 @@ async def send_message(
 async def create_chat(
     request: ChatCreateRequest,
     http_request: Request,
-    chat_service: ChatService = Depends(get_chat_service)
+    chat_service: ChatService = Depends(get_chat_service),
+    usage_service: UsageService = Depends(get_usage_service),
 ):
     """
     Create a new chat conversation with AI-generated content.
@@ -94,6 +106,8 @@ async def create_chat(
     """
     try:
         enforce_ai_rate_limit(_ai_rate_limit_key(http_request, request.user_id))
+        if request.user_id:
+            await usage_service.enforce(request.user_id)
         logger.info(f"📝 Creating chat: {request.topic} ({request.difficulty})")
         
         result = await chat_service.create_chat(
@@ -103,6 +117,11 @@ async def create_chat(
         )
         
         chat = result["chat"]
+        if request.user_id:
+            await usage_service.record(
+                request.user_id, "chat", request.topic,
+                " ".join(m.get("content", "") for m in chat.get("messages", [])),
+            )
         
         # Convert messages to response format
         messages = [MessageResponse(**msg) for msg in chat.get("messages", [])]
@@ -116,6 +135,8 @@ async def create_chat(
             message="Chat created successfully"
         )
         
+    except AIQuotaExceededError as e:
+        raise quota_exceeded_http(e)
     except AIRateLimitError as e:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,

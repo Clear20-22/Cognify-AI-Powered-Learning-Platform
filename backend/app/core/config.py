@@ -77,6 +77,11 @@ class Settings(BaseSettings):
     AI_REQUEST_TIMEOUT_SECONDS: int = 30
     AI_RATE_LIMIT_PER_HOUR: int = 30
     AI_RATE_LIMIT_WINDOW_SECONDS: int = 3600
+    # Daily AI request quota per plan (UTC day) - S4 / W13
+    AI_DAILY_LIMIT_FREE: int = 20
+    AI_DAILY_LIMIT_PRO: int = 200
+    # Blended price used for the cost ESTIMATE shown in usage (USD per 1,000 tokens)
+    AI_COST_PER_1K_TOKENS_USD: float = 0.001
     
     # Logging
     LOG_LEVEL: str = "INFO"
