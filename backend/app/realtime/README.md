@@ -128,9 +128,21 @@ changes. A configured but disconnected database returns 503 instead of silently
 creating temporary rooms. With no MongoDB URI configured, isolated demos/tests
 can use the memory repository.
 
-Run **one backend worker**: durable state survives restart, while socket fan-out
-and active room locks remain process local. Multiple concurrent workers still
-require distributed concurrency control and shared pub/sub.
+Without Redis, run **one backend worker**: durable state survives restart, while
+socket fan-out and active room locks remain process local. To run multiple
+workers or instances, configure `REDIS_URL` to a private Redis-compatible
+service and use persistent MongoDB. Redis pub/sub fans out room changes and
+private notifications; distributed room locks serialize joins, answers,
+advances and completion across workers. If Redis is configured without MongoDB,
+live quiz storage fails closed instead of falling back to process-local state.
+The Compose setup starts a local Redis service. Production deployments must set
+`REDIS_URL` in the provider's secret environment settings before scaling.
+
+The local `.env.example` leaves `REDIS_URL` blank; Docker Compose supplies its
+private `redis://redis:6379/0` service URL. For hosted workers, use the provider's
+private Redis connection string, preferably with TLS (`rediss://`) when the
+provider requires it. Do not expose Redis publicly or put its credentials in
+frontend variables.
 
 Rooms expire after six hours; finished rooms are retained for at most one hour.
 Default limits: 100 rooms, 500 participants per room, four room sockets per user,

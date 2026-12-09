@@ -41,6 +41,8 @@ class LiveRepository(Protocol):
 
     async def initialize(self): ...
     async def load_rooms(self, now: datetime) -> list[dict]: ...
+    async def load_room(self, room_code: str) -> dict | None: ...
+    async def count_rooms(self, now: datetime) -> int: ...
     async def save_room(self, room: dict): ...
     async def delete_rooms(self, room_codes): ...
     async def load_notifications(self, user_id: str, limit: int = 50) -> list[dict]: ...
@@ -57,6 +59,12 @@ class UnavailableLiveRepository:
         raise ConnectionError("Configured live quiz storage is unavailable")
 
     async def load_rooms(self, now: datetime) -> list[dict]:
+        await self.initialize()
+
+    async def load_room(self, room_code: str) -> dict | None:
+        await self.initialize()
+
+    async def count_rooms(self, now: datetime) -> int:
         await self.initialize()
 
     async def save_room(self, room: dict):
@@ -96,6 +104,16 @@ class MemoryLiveRepository:
             for code in expired:
                 self._rooms.pop(code)
             return deepcopy(list(self._rooms.values()))
+
+    async def load_room(self, room_code: str) -> dict | None:
+        async with self._lock:
+            room = self._rooms.get(room_code)
+            return deepcopy(room) if room else None
+
+    async def count_rooms(self, now: datetime) -> int:
+        now = _utc(now)
+        async with self._lock:
+            return sum(room["expires_at"] > now for room in self._rooms.values())
 
     async def save_room(self, room: dict):
         document = _room_document(room)
@@ -175,6 +193,13 @@ class MongoLiveRepository:
     async def load_rooms(self, now: datetime) -> list[dict]:
         documents = await self.rooms.find({"expires_at": {"$gt": _utc(now)}}).to_list(length=None)
         return [_room_document(document) for document in documents]
+
+    async def load_room(self, room_code: str) -> dict | None:
+        document = await self.rooms.find_one({"_id": room_code})
+        return _room_document(document) if document else None
+
+    async def count_rooms(self, now: datetime) -> int:
+        return await self.rooms.count_documents({"expires_at": {"$gt": _utc(now)}})
 
     async def save_room(self, room: dict):
         document = _room_document(room)

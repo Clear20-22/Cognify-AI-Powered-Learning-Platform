@@ -13,7 +13,9 @@ from app.core.security import create_access_token
 
 
 @pytest.fixture
-def transport(teacher, student):
+def transport(teacher, student, monkeypatch):
+    monkeypatch.setenv("MONGODB_URI", "")
+    monkeypatch.delenv("REDIS_URL", raising=False)
     users = {user["id"]: dict(user) for user in (teacher, student)}
 
     class Store:

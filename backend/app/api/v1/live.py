@@ -25,13 +25,19 @@ def get_live_service(connection: HTTPConnection) -> LiveQuizService:
     """Reuse the connected application's database for live rooms and updates."""
     if not hasattr(connection.app.state, "live_quiz_service"):
         database = getattr(getattr(connection.app.state, "data_store", None), "db", None)
+        redis_url = os.getenv("REDIS_URL")
+        redis_client = None
+        if redis_url:
+            from redis.asyncio import Redis
+
+            redis_client = Redis.from_url(redis_url, decode_responses=True)
         if database is not None:
             repository = MongoLiveRepository(database)
-        elif os.getenv("MONGODB_URI"):
+        elif os.getenv("MONGODB_URI") or redis_client is not None:
             repository = UnavailableLiveRepository()
         else:
             repository = None
-        connection.app.state.live_quiz_service = LiveQuizService(repository=repository)
+        connection.app.state.live_quiz_service = LiveQuizService(repository=repository, redis_client=redis_client)
     return connection.app.state.live_quiz_service
 
 
