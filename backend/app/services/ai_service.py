@@ -59,8 +59,13 @@ class AIService:
         self.active_provider = primary.name if primary.name != "mock" else None
         self.groq_client = getattr(primary, "_client", None) if primary.name == "groq" else None
         self.gemini_model = getattr(primary, "_model", None) if primary.name == "gemini" else None
-        self.groq_model_name = "llama-3.3-70b-versatile"
-        self.gemini_model_name = "gemini-2.0-flash-exp"
+        # Report the models actually configured for the providers (not hard-coded names)
+        settings = get_settings()
+        self.groq_model_name = settings.AI_MODEL_GROQ
+        self.gemini_model_name = settings.AI_MODEL_GEMINI
+        names = [p.name for p in self.chain.providers]
+        self.groq_enabled = "groq" in names
+        self.gemini_enabled = "gemini" in names
 
     def generate_response(self, prompt: str, context: Optional[str] = None) -> str:
         """Generate AI response through provider strategy chain."""
@@ -257,6 +262,80 @@ Explanation: [explanation]
 
     async def generate_summary(self, text: str) -> str:
         return self.chain.execute("summarize_text", text)
+
+    NOT_IN_DOCUMENT = "I couldn't find that in this document."
+
+    @staticmethod
+    def select_relevant_chunks(question: str, chunks: List[str], limit: int = 3) -> List[str]:
+        """Rank chunks by how many distinct question words they contain (keyword retrieval)."""
+        import re
+
+        stop = {"the", "and", "what", "which", "who", "how", "why", "when", "where", "does",
+                "that", "this", "with", "from", "for", "are", "was", "were", "about", "into",
+                "can", "you", "tell", "explain", "please", "document"}
+        words = {w for w in re.findall(r"\w+", question.lower()) if len(w) > 2 and w not in stop}
+        scored = []
+        for idx, chunk in enumerate(chunks):
+            low = chunk.lower()
+            score = sum(1 for w in words if w in low)
+            if score:
+                scored.append((-score, idx, chunk))
+        scored.sort()
+        return [c for _, _, c in scored[:limit]]
+
+    async def answer_document_question(self, question: str, chunks: List[str]) -> tuple[str, bool]:
+        """FR-DOC-07: answer using only the document. Returns (answer, grounded)."""
+        relevant = self.select_relevant_chunks(question, chunks)
+        if not relevant:
+            return self.NOT_IN_DOCUMENT, False
+        excerpts = "\n\n---\n\n".join(relevant)
+        prompt = (
+            "Answer the student's question using ONLY the document excerpts below. "
+            f"If the excerpts do not contain the answer, reply exactly: {self.NOT_IN_DOCUMENT}\n"
+            "Be concise and answer in the language of the question.\n\n"
+            f"DOCUMENT EXCERPTS:\n{excerpts[:9000]}\n\nQUESTION: {question}"
+        )
+        answer = (await self.generate_response_async(prompt)).strip()
+        return answer, not answer.startswith(self.NOT_IN_DOCUMENT)
+
+    async def generate_important_topics(self, text: str, max_topics: int = 10) -> List[str]:
+        """FR-DOC-05: key topics of a document as a list, separate from the summary."""
+        prompt = (
+            f"List the {max_topics} most important topics covered in this document. "
+            "Reply with ONLY a JSON array of short topic names (2-6 words each), "
+            f"no explanations.\n\n{text[:6000]}"
+        )
+        raw = await self.generate_response_async(prompt)
+        topics = self._parse_topic_list(raw, max_topics)
+        return topics if topics else ["Key concepts (connect Groq/Gemini for live topic extraction)"]
+
+    @staticmethod
+    def _parse_topic_list(raw: str, max_topics: int = 10) -> List[str]:
+        """Parse a JSON array reply, or fall back to bullet/numbered lines."""
+        import json
+        import re
+
+        raw = (raw or "").strip()
+        items: List[Any] = []
+        match = re.search(r"\[.*\]", raw, re.DOTALL)
+        if match:
+            try:
+                loaded = json.loads(match.group(0))
+                if isinstance(loaded, list):
+                    items = loaded
+            except ValueError:
+                items = []
+        if not items:
+            for line in raw.splitlines():
+                cleaned = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip(" *_`\"")
+                if cleaned and cleaned != line.strip() and len(cleaned) <= 120:
+                    items.append(cleaned)
+        topics: List[str] = []
+        for item in items:
+            name = str(item).strip()
+            if name and name.lower() not in (t.lower() for t in topics):
+                topics.append(name)
+        return topics[:max_topics]
 
     async def generate_quiz_from_text(self, text: str, num_questions: int = 5) -> List[Dict[str, Any]]:
         prompt = f"Create {num_questions} exam questions from this document:\n\n{text[:3000]}"

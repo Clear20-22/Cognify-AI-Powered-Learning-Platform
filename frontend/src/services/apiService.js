@@ -777,6 +777,14 @@ class ApiService {
   }
 
   // Document API methods
+  // S3: the upload limit lives in backend config (DOCUMENT_MAX_UPLOAD_MB)
+  async getUploadLimitMb() {
+    const response = await fetch(`${this.baseURL}/api/documents/upload-limit`);
+    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+    const data = await response.json();
+    return data.max_upload_mb;
+  }
+
   async uploadDocument(userId, file) {
     try {
       const formData = new FormData();
@@ -878,6 +886,31 @@ class ApiService {
       console.error('API Error:', error);
       throw new Error(`Failed to delete document: ${error.message}`);
     }
+  }
+
+  // FR-DOC-07: ask a question grounded in one document
+  async askDocument(docId, userId, question) {
+    const token = localStorage.getItem('access_token');
+    const headers = { 'Content-Type': 'application/json' };
+    if (token && token !== 'demo-token') {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const response = await fetch(`${this.baseURL}/api/documents/${docId}/ask?user_id=${userId}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ question })
+    });
+
+    if (!response.ok) {
+      let detail = `HTTP error! status: ${response.status}`;
+      try {
+        const body = await response.json();
+        if (body && body.detail) detail = body.detail;
+      } catch { /* keep default message */ }
+      throw new Error(detail);
+    }
+    return response.json();
   }
 
   async processDocument(docId, userId, action, options = {}) {

@@ -232,9 +232,9 @@ would pollute the shared database.
 - [x] Visible "AI may be inaccurate — verify" disclaimer in chat — `FR-AI-07`
 - [x] 30s AI timeout → clear error, keep input, allow retry — `FR-AI-09`
 - [x] AI request rate-limit (default 30/hour/user) — `FR-AI-10`
-- [ ] Document "important topics" list (separate from summary) — `FR-DOC-05`
-- [ ] Ask-questions-about-a-document (doc-grounded Q&A) — `FR-DOC-07`
-- [ ] Mark upload **Failed** when no extractable text (scanned PDF) — `FR-DOC-03`
+- [x] Document "important topics" list (separate from summary) — `FR-DOC-05`
+- [x] Ask-questions-about-a-document (doc-grounded Q&A) — `FR-DOC-07`
+- [x] Mark upload **Failed** when no extractable text (scanned PDF) — `FR-DOC-03`
 
 ### 🟢 MIM — Quizzes & Analytics
 *(Course contract is now available — these are no longer blocked.)*
@@ -293,7 +293,7 @@ study those topics with the AI.*
 ### 🔵 SOJIB — AI, documents, repository health
 - [x] 🔴 **S1** GitHub branch protection on `main`: PR required, 1 approving review, CI must pass, no force-push — `W30, W31` *(0.5 d)*
 - [ ] 🔴 **S2** Error monitoring (Sentry, backend + frontend) and structured logging — `W24` *(2 d)*
-- [ ] 🔴 **S3** One upload limit for documents from a single config value; fix stale model names in `/health` — `W22, W14` *(0.5 d)*
+- [x] 🔴 **S3** One upload limit for documents from a single config value; fix stale model names in `/health` — `W22, W14` *(0.5 d)*
 - [ ] **S4** Per-user AI usage/cost tracking + free vs Pro daily limits (backend contract for A/Arik) — `W13` *(3 d)*
 - [ ] **S5** Citations in AI answers: which document and page the answer came from — `W11` *(3 d)*
 - [ ] **S6** OCR for scanned PDFs (Bangla + English) — `W15` *(4 d)*

@@ -181,9 +181,9 @@ async def health_check():
     ai_service = app.state.ai_service
     
     providers = []
-    if ai_service.groq_client:
+    if ai_service.groq_enabled:
         providers.append(f"Groq ({ai_service.groq_model_name})")
-    if ai_service.gemini_model:
+    if ai_service.gemini_enabled:
         providers.append(f"Gemini ({ai_service.gemini_model_name})")
     
     return {
@@ -196,8 +196,8 @@ async def health_check():
             "available": ai_service.active_provider is not None,
             "primary_provider": ai_service.active_provider or "demo",
             "available_providers": providers if providers else ["demo"],
-            "groq_enabled": ai_service.groq_client is not None,
-            "gemini_enabled": ai_service.gemini_model is not None
+            "groq_enabled": ai_service.groq_enabled,
+            "gemini_enabled": ai_service.gemini_enabled
         },
         "database": {
             "connected": isinstance(app.state.data_store, MongoDataStore),

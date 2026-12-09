@@ -77,9 +77,9 @@
 - [ ] Teacher reviews/edits AI-generated questions before publishing `FR-AI-05`
 
 ### Document Assistant
-- [ ] Generate important-topics list (separate from summary) `FR-DOC-05`
-- [ ] Ask questions about a document (doc-grounded Q&A) `FR-DOC-07`
-- [ ] Mark upload Failed when no extractable text (scanned PDF) `FR-DOC-03`
+- [x] Generate important-topics list (separate from summary) `FR-DOC-05`
+- [x] Ask questions about a document (doc-grounded Q&A) `FR-DOC-07`
+- [x] Mark upload Failed when no extractable text (scanned PDF) `FR-DOC-03`
 - [ ] Revision notes → save into Notes `FR-DOC-08`
 
 ### Notes
