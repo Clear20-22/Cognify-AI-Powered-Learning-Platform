@@ -95,7 +95,6 @@ class RedisEventBus:
             await self._pubsub.aclose()
             self._pubsub = None
 
-
 @dataclass
 class _Connection:
     websocket: Any
@@ -215,7 +214,7 @@ class NotificationBroker:
     EVENTS = frozenset({"quiz_published", "assignment_created", "marks_released"})
 
     def __init__(self, max_users=5000, history_size=50, send_timeout=0.5, repository=None,
-                 event_bus=None, ensure_started=None):
+                 event_bus=None, ensure_started=None, push_service=None):
         if max_users < 1 or history_size < 1:
             raise ValueError("Notification limits must be positive")
         self.max_users = max_users
@@ -224,6 +223,7 @@ class NotificationBroker:
         self.repository = repository
         self.event_bus = event_bus
         self.ensure_started = ensure_started
+        self.push_service = push_service
         self._history: OrderedDict[str, deque] = OrderedDict()
         self._connections: dict[str, dict[int, _Connection]] = {}
         self._sockets: dict[int, _Connection] = {}
@@ -368,6 +368,7 @@ class NotificationBroker:
                     self.event_bus.publish("notification", user_id=user_id, notification=notification)
                     for user_id in recipients
                 ))
+            await self._send_push(recipients, notification)
         return dict(notification)
 
     async def deliver_remote(self, user_id, notification):
@@ -396,3 +397,10 @@ class NotificationBroker:
 
         await asyncio.gather(*(send(user_id, connection) for user_id in recipient_ids
                                for connection in list(self._connections.get(user_id, {}).values())))
+
+    async def _send_push(self, recipients, notification):
+        if self.push_service is not None:
+            try:
+                await self.push_service.send_to_users(recipients, notification)
+            except Exception as exc:
+                logger.warning("Web Push fan-out failed (%s)", type(exc).__name__)

@@ -49,7 +49,7 @@ class LiveQuizService:
     def __init__(self, clock: Callable[[], datetime] | None = None, max_rooms=100,
                  max_participants=500, room_ttl_seconds=21600,
                  finished_ttl_seconds=3600, connections=None, notifications=None,
-                 repository=None, redis_client=None):
+                 repository=None, redis_client=None, push_service=None):
         if min(max_rooms, max_participants, room_ttl_seconds, finished_ttl_seconds) < 1:
             raise ValueError("Live quiz capacity and expiry limits must be positive")
         self.clock = clock or (lambda: datetime.now(timezone.utc))
@@ -62,7 +62,8 @@ class LiveQuizService:
         self.redis_client = redis_client
         self.event_bus = RedisEventBus(redis_client) if redis_client is not None else None
         self.notifications = notifications or NotificationBroker(
-            repository=self.repository, event_bus=self.event_bus, ensure_started=self.initialize
+            repository=self.repository, event_bus=self.event_bus,
+            ensure_started=self.initialize, push_service=push_service
         )
         if notifications is not None:
             notifications.event_bus = self.event_bus

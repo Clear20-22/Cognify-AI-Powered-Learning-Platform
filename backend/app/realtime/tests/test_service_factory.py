@@ -15,6 +15,7 @@ from app.realtime.models import LiveQuizError
 from app.realtime.repository import (
     MemoryLiveRepository, MongoLiveRepository, UnavailableLiveRepository,
 )
+from app.realtime.webpush import WebPushService
 
 
 class ConnectedDatabase:
@@ -23,7 +24,11 @@ class ConnectedDatabase:
     name = "cognify_db"
 
     def __init__(self):
-        self.collections = {"live_quiz_rooms": object(), "live_notifications": object()}
+        self.collections = {
+            "live_quiz_rooms": object(),
+            "live_notifications": object(),
+            "web_push_subscriptions": object(),
+        }
 
     def __bool__(self):
         raise AssertionError("Mongo Database objects cannot be tested for truthiness")
@@ -48,6 +53,8 @@ def test_factory_uses_the_already_connected_app_database_without_another_client(
     assert service.repository.rooms is database.collections["live_quiz_rooms"]
     assert service.repository.notifications is database.collections["live_notifications"]
     assert service.notifications.repository is service.repository
+    assert isinstance(service.notifications.push_service, WebPushService)
+    assert service.notifications.push_service.collection is database.collections["web_push_subscriptions"]
     assert get_live_service(request) is service
 
 

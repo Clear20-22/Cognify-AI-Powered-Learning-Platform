@@ -80,6 +80,46 @@ def test_notifications_are_sent_only_to_server_selected_recipients():
     asyncio.run(scenario())
 
 
+def test_server_notifications_are_forwarded_to_web_push_service():
+    async def scenario():
+        class PushService:
+            def __init__(self):
+                self.calls = []
+
+            async def send_to_users(self, recipient_ids, notification):
+                self.calls.append((recipient_ids, notification))
+
+        push = PushService()
+        broker = NotificationBroker(push_service=push)
+        notification = await broker.publish(
+            ["student-1"], "marks_released", "Marks released", "Open Cognify to view your result."
+        )
+
+        assert push.calls == [(["student-1"], notification)]
+
+    asyncio.run(scenario())
+
+
+def test_web_push_failure_does_not_break_live_notification_delivery(caplog):
+    async def scenario():
+        class FailingPushService:
+            async def send_to_users(self, recipient_ids, notification):
+                raise OSError("private endpoint details")
+
+        broker = NotificationBroker(push_service=FailingPushService())
+        socket = FakeSocket()
+        await broker.subscribe("student-1", socket)
+        notification = await broker.publish(
+            ["student-1"], "assignment_created", "New assignment", "Open Cognify to view it."
+        )
+
+        assert socket.messages == [{"type": "notification", "notification": notification}]
+        assert "OSError" in caplog.text
+        assert "private endpoint details" not in caplog.text
+
+    asyncio.run(scenario())
+
+
 def test_notifications_replay_bounded_history_on_reconnect():
     async def scenario():
         broker = NotificationBroker(history_size=2)
