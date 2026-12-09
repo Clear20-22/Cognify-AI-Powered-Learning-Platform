@@ -12,6 +12,7 @@ import re
 
 from starlette.requests import HTTPConnection
 
+from app.services.email_service import EmailDeliveryError, EmailService
 
 logger = logging.getLogger(__name__)
 _GRADE_PATH = re.compile(r"^/api/assignments/([^/]+)/submissions/([^/]+)/grade$")
@@ -42,9 +43,21 @@ class RealtimeNotificationMiddleware:
     A notification failure never changes an already-saved assignment response.
     """
 
-    def __init__(self, app, *, service_factory):
+    def __init__(self, app, *, service_factory, email_service_factory=None):
         self.app = app
         self.service_factory = service_factory
+        self.email_service_factory = email_service_factory or self._email_service
+
+    @staticmethod
+    def _email_service(connection):
+        service = getattr(connection.app.state, "email_service", None)
+        if service is None:
+            try:
+                service = EmailService()
+            except ValueError as exc:
+                raise EmailDeliveryError("smtp_not_configured", "SMTP settings are invalid.") from exc
+            connection.app.state.email_service = service
+        return service
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -81,16 +94,18 @@ class RealtimeNotificationMiddleware:
             return
         try:
             payload = json.loads(body)
-            if not isinstance(payload, dict):
-                return
+        except (ValueError, UnicodeDecodeError):
+            logger.warning("Live notification source returned invalid JSON")
+            return
+        if not isinstance(payload, dict):
+            return
+        try:
             connection = HTTPConnection(scope)
             store = connection.app.state.data_store
             if create:
                 await self._assignment_created(connection, store, payload)
             else:
                 await self._marks_released(connection, store, grade.groups(), payload)
-        except (ValueError, UnicodeDecodeError):
-            logger.warning("Live notification source returned invalid JSON")
         except Exception as exc:
             # Database/network exceptions may contain credentials or private data.
             logger.warning("Live notification integration failed (%s)", type(exc).__name__)
@@ -154,14 +169,32 @@ class RealtimeNotificationMiddleware:
         student_id = submission.get("student_id")
         if not isinstance(student_id, str) or not 0 < len(student_id) <= 200:
             return
-        if not _eligible_account(await store.get_user(student_id)):
+        student = await store.get_user(student_id)
+        if not _eligible_account(student):
             return
         classroom_id = assignment.get("classroom_id")
         if classroom_id:
             classroom = await store.get_classroom(classroom_id)
             if not classroom or student_id not in classroom.get("student_ids", []):
                 return
-        await self._publish(
-            connection, [student_id], event="marks_released", title="Marks released",
-            message="Your assignment has been graded. Open assignments to view your result.",
-        )
+        try:
+            await self._publish(
+                connection, [student_id], event="marks_released", title="Marks released",
+                message="Your assignment has been graded. Open assignments to view your result.",
+            )
+        except Exception as exc:
+            logger.warning("Marks-release live notification failed (%s)", type(exc).__name__)
+
+        email = student.get("email")
+        if not isinstance(email, str) or not email.strip():
+            logger.warning("Marks-release email skipped because the student has no email address")
+            return
+        try:
+            await self.email_service_factory(connection).send(
+                email,
+                "Your assignment has been graded",
+                f'"{str(assignment.get("title") or "Your assignment")[:150]}" has been graded. '
+                "Sign in to Cognify to view your marks and feedback.",
+            )
+        except EmailDeliveryError as exc:
+            logger.warning("Marks-release email delivery failed (%s)", exc.code)
