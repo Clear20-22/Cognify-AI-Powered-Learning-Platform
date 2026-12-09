@@ -35,19 +35,19 @@
 - [x] Show marks + feedback to student `FR-ASG-08`
 
 ### 4. Teacher-authored Timed Quizzes
-- [ ] Teacher creates quiz for a course (MCQ, 2–6 options, 1 correct) `FR-QZ-01`
-- [ ] Topic tag + difficulty per question `FR-QZ-02`
-- [ ] Publish with start/end time window `FR-QZ-03`
-- [ ] **Countdown timer + auto-submit on expiry** `FR-QZ-04`
-- [ ] Topic-wise performance per attempt `FR-QZ-09`
+- [x] Teacher creates quiz for a course (MCQ, 2–6 options, 1 correct) `FR-QZ-01`
+- [x] Topic tag + difficulty per question `FR-QZ-02`
+- [x] Publish with start/end time window `FR-QZ-03`
+- [x] **Countdown timer + auto-submit on expiry** `FR-QZ-04`
+- [x] Topic-wise performance per attempt `FR-QZ-09`
 
 ### 5. Teacher Dashboard
 - [x] Teacher dashboard: course/assignment/quiz/student mgmt + analytics `FR-TDSH-01` *(page `/teacher`: assignments, students, analytics, live quiz link; courses & teacher quizzes join when those modules ship)*
 - [x] Show only logged-in teacher's own data `FR-TDSH-03`
 
 ### 6. Deeper Performance Analytics
-- [ ] Topic-wise accuracy (% correct per topic) `FR-ANL-03`
-- [ ] Weak areas = topics < 60% accuracy with ≥ 5 answers `FR-ANL-04`
+- [x] Topic-wise accuracy (% correct per topic) `FR-ANL-03`
+- [x] Weak areas = topics < 60% accuracy with ≥ 5 answers `FR-ANL-04`
 - [ ] Teacher: class avg/high/low/#submissions per quiz `FR-ANL-06`
 
 ### 7. README fixes
@@ -67,21 +67,21 @@
 - [x] Logout fully clears token + redirects `FR-AUTH-08` *(already worked: `signOut` clears token and user, protected routes redirect; checked in code, not click-tested)*
 
 ### Quiz
-- [ ] Randomize question/option order `FR-QZ-05`
-- [ ] Max attempts per student (default 1) `FR-QZ-07`
+- [x] Randomize question/option order `FR-QZ-05`
+- [x] Max attempts per student (default 1) `FR-QZ-07`
 - [ ] Reuse questions from a course question bank `FR-QZ-11`
 
 ### AI Assistant guards
-- [ ] Visible "AI may be inaccurate — verify" disclaimer `FR-AI-07`
-- [ ] 30s timeout → clear error, keep input, allow retry `FR-AI-09`
-- [ ] Rate-limit AI requests (default 30/hour) `FR-AI-10`
+- [x] Visible "AI may be inaccurate — verify" disclaimer `FR-AI-07`
+- [x] 30s timeout → clear error, keep input, allow retry `FR-AI-09`
+- [x] Rate-limit AI requests (default 30/hour) `FR-AI-10`
 - [ ] Save an AI response as a note `FR-AI-06`
 - [ ] Teacher reviews/edits AI-generated questions before publishing `FR-AI-05`
 
 ### Document Assistant
-- [ ] Generate important-topics list (separate from summary) `FR-DOC-05`
-- [ ] Ask questions about a document (doc-grounded Q&A) `FR-DOC-07`
-- [ ] Mark upload Failed when no extractable text (scanned PDF) `FR-DOC-03`
+- [x] Generate important-topics list (separate from summary) `FR-DOC-05`
+- [x] Ask questions about a document (doc-grounded Q&A) `FR-DOC-07`
+- [x] Mark upload Failed when no extractable text (scanned PDF) `FR-DOC-03`
 - [ ] Revision notes → save into Notes `FR-DOC-08`
 
 ### Notes

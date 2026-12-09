@@ -59,6 +59,7 @@ export function AuthProvider({ children }) {
           name: data.full_name,
           role: data.role,
           createdAt: data.created_at,
+          teacherRequest: data.teacher_request || null,
         };
         setUser(refreshed);
         localStorage.setItem("user", JSON.stringify(refreshed));
@@ -89,15 +90,24 @@ export function AuthProvider({ children }) {
     getInitialSession();
   }, []);
 
-  // Sign up with email, password, and role ("student" or "teacher")
-  const signUp = async (email, password, fullName, role = "student") => {
+  // Sign up with email, password, and role ("student" or "teacher").
+  // A teacher without a valid invite code waits for admin approval (A4).
+  const signUp = async (email, password, fullName, role = "student", teacherInviteCode = "") => {
     try {
       const response = await fetch(`${API_URL}/api/auth/signup`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ email, password, fullName, role }),
+        body: JSON.stringify({
+          email,
+          password,
+          fullName,
+          role,
+          ...(role === "teacher" && teacherInviteCode.trim()
+            ? { teacherInviteCode: teacherInviteCode.trim() }
+            : {}),
+        }),
       });
 
       const data = await response.json();
@@ -116,6 +126,7 @@ export function AuthProvider({ children }) {
         name: data.full_name,
         role: data.role,
         createdAt: data.created_at,
+        teacherRequest: data.teacher_request || null,
       };
 
       // Don't store user and token - let them sign in manually
@@ -162,6 +173,7 @@ export function AuthProvider({ children }) {
         name: data.full_name,
         role: data.role,
         createdAt: data.created_at,
+        teacherRequest: data.teacher_request || null,
       };
 
       // Store user and token

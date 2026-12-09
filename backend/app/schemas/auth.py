@@ -15,6 +15,10 @@ class SignUpRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128, description="User password (min 8 chars, upper + lower + digit)")
     fullName: str = Field(..., min_length=1, max_length=100, description="User full name")
     role: UserRole = Field(default=UserRole.STUDENT, description="Account role: student or teacher")
+    teacherInviteCode: Optional[str] = Field(
+        None, max_length=64,
+        description="Optional institution invite code; without it a teacher sign-up waits for admin approval (A4)"
+    )
 
     @field_validator("password")
     @classmethod
@@ -74,6 +78,9 @@ class TokenResponse(BaseModel):
     full_name: str = Field(..., description="User full name")
     role: UserRole = Field(default=UserRole.STUDENT, description="User role")
     created_at: Optional[str] = Field(None, description="Account creation timestamp (ISO 8601)")
+    teacher_request: Optional[str] = Field(
+        None, description="'pending' or 'declined' when a teacher sign-up awaits/was refused approval (A4)"
+    )
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -99,6 +106,9 @@ class CurrentUserResponse(BaseModel):
     role: UserRole = Field(..., description="User role")
     is_active: bool = Field(..., description="Account active status")
     created_at: Optional[str] = Field(None, description="Account creation timestamp (ISO 8601)")
+    teacher_request: Optional[str] = Field(
+        None, description="'pending' or 'declined' when a teacher sign-up awaits/was refused approval (A4)"
+    )
 
 
 class ProfileUpdateRequest(BaseModel):

@@ -2,7 +2,7 @@
 Document Domain Model
 """
 
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 from datetime import datetime
 from pydantic import BaseModel, Field
 
@@ -19,6 +19,7 @@ class Document(BaseModel):
     gridfs_id: Optional[str] = Field(None, description="GridFS file ID for MongoDB storage")
     extracted_text: Optional[str] = Field(None, description="Extracted text content")
     page_count: Optional[int] = Field(None, description="Number of pages/slides")
+    page_texts: Optional[List[str]] = Field(None, description="Cleaned text per page/slide (index = number - 1); used for citations")
     processing_status: str = Field(default="pending", description="Processing status: pending, processing, completed, failed")
     metadata: Dict[str, Any] = Field(default_factory=dict, description="Additional metadata")
     created_at: datetime = Field(default_factory=datetime.now, description="Upload timestamp")
