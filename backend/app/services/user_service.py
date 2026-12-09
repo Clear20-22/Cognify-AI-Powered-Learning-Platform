@@ -150,8 +150,6 @@ class UserService:
         password: str,
         full_name: str,
         role: UserRole = UserRole.STUDENT,
-        consent: bool = True,
-        consent_version: str = "2026-12-09",
         self_signup: bool = False,
         teacher_invite_code: Optional[str] = None,
         consent: bool = True,
