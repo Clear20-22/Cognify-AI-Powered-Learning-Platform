@@ -58,3 +58,17 @@ def reset_ai_rate_limiter():
     ai_rate_limiter.reset()
     yield
     ai_rate_limiter.reset()
+
+
+@pytest.fixture
+def make_user(test_client):
+    """Sign up a student; returns (user_id, auth headers). Chat and other routes need a token."""
+    def _make(email: str):
+        res = test_client.post(
+            "/api/auth/signup",
+            json={"email": email, "password": "SecurePass123", "fullName": "Test User"},
+        )
+        assert res.status_code == 200, res.text
+        data = res.json()
+        return data["user_id"], {"Authorization": f"Bearer {data['access_token']}"}
+    return _make

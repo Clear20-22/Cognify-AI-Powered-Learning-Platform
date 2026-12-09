@@ -74,7 +74,7 @@ async def test_ai_service_timeout_raises_ai_timeout_error():
         await service.generate_response_async("Hello", timeout=0.05)
 
 
-def test_chat_endpoint_returns_504_on_timeout(test_client, monkeypatch):
+def test_chat_endpoint_returns_504_on_timeout(test_client, make_user, monkeypatch):
     from app.services.ai_service import AIService, AITimeoutError
 
     async def mock_timeout(self, prompt, context=None, timeout=None):
@@ -82,30 +82,36 @@ def test_chat_endpoint_returns_504_on_timeout(test_client, monkeypatch):
 
     monkeypatch.setattr(AIService, "generate_response_async", mock_timeout)
 
+    uid, headers = make_user("timeout@example.com")
     res = test_client.post(
         "/api/chat",
-        json={"message": "Explain photosynthesis", "user_id": "student_timeout_1"},
+        json={"message": "Explain photosynthesis"},
+        headers=headers,
     )
     assert res.status_code == 504
     assert "timed out" in res.json()["detail"].lower()
 
 
-def test_chat_endpoint_rate_limit_per_user(test_client, monkeypatch):
+def test_chat_endpoint_rate_limit_per_user(test_client, make_user, monkeypatch):
     from app.core.config import get_settings
 
     settings = get_settings()
     monkeypatch.setattr(settings, "AI_RATE_LIMIT_PER_HOUR", 2)
 
+    _, headers1 = make_user("rl1@example.com")
+    _, headers2 = make_user("rl2@example.com")
     for i in range(2):
         res = test_client.post(
             "/api/chat",
-            json={"message": f"Question {i}", "user_id": "student_rl_1"},
+            json={"message": f"Question {i}"},
+            headers=headers1,
         )
         assert res.status_code == 200
 
     blocked = test_client.post(
         "/api/chat",
-        json={"message": "Question 3", "user_id": "student_rl_1"},
+        json={"message": "Question 3"},
+        headers=headers1,
     )
     assert blocked.status_code == 429
     assert "Retry-After" in blocked.headers
@@ -114,25 +120,29 @@ def test_chat_endpoint_rate_limit_per_user(test_client, monkeypatch):
     # Different user still has their own quota
     other = test_client.post(
         "/api/chat",
-        json={"message": "Question 1", "user_id": "student_rl_2"},
+        json={"message": "Question 1"},
+        headers=headers2,
     )
     assert other.status_code == 200
 
 
-def test_create_chat_endpoint_rate_limit(test_client, monkeypatch):
+def test_create_chat_endpoint_rate_limit(test_client, make_user, monkeypatch):
     from app.core.config import get_settings
 
     settings = get_settings()
     monkeypatch.setattr(settings, "AI_RATE_LIMIT_PER_HOUR", 1)
 
+    uid, headers = make_user("rl3@example.com")
     ok = test_client.post(
         "/api/chats",
-        json={"user_id": "student_rl_3", "topic": "Calculus", "difficulty": "beginner"},
+        json={"user_id": uid, "topic": "Calculus", "difficulty": "beginner"},
+        headers=headers,
     )
     assert ok.status_code == 200
 
     blocked = test_client.post(
         "/api/chats",
-        json={"user_id": "student_rl_3", "topic": "Physics", "difficulty": "beginner"},
+        json={"user_id": uid, "topic": "Physics", "difficulty": "beginner"},
+        headers=headers,
     )
     assert blocked.status_code == 429

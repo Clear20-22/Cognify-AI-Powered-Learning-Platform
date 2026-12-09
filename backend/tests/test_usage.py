@@ -73,11 +73,12 @@ def test_usage_endpoint_returns_quota(test_client, limits):
     assert body["used"] == 0 and body["remaining"] == 5
 
 
-def test_chat_returns_429_with_headers_when_daily_limit_used(test_client, limits):
-    payload = {"message": "Explain recursion", "user_id": "quota-user"}
-    assert test_client.post("/api/chat", json=payload).status_code == 200
-    assert test_client.post("/api/chat", json=payload).status_code == 200
-    res = test_client.post("/api/chat", json=payload)
+def test_chat_returns_429_with_headers_when_daily_limit_used(test_client, make_user, limits):
+    _, headers = make_user("quota@example.com")
+    payload = {"message": "Explain recursion"}
+    assert test_client.post("/api/chat", json=payload, headers=headers).status_code == 200
+    assert test_client.post("/api/chat", json=payload, headers=headers).status_code == 200
+    res = test_client.post("/api/chat", json=payload, headers=headers)
     assert res.status_code == 429
     assert "Daily AI limit reached" in res.json()["detail"]
     assert res.headers["X-AI-Quota-Plan"] == "free"
@@ -85,9 +86,10 @@ def test_chat_returns_429_with_headers_when_daily_limit_used(test_client, limits
     assert int(res.headers["Retry-After"]) > 0
 
 
-def test_pro_user_not_blocked_at_free_limit(test_client, limits):
+def test_pro_user_not_blocked_at_free_limit(test_client, make_user, limits):
     import asyncio
-    asyncio.run(app.state.data_store.add_user("pro-chat", {"id": "pro-chat", "plan": "pro"}))
-    payload = {"message": "Explain recursion", "user_id": "pro-chat"}
+    uid, headers = make_user("pro@example.com")
+    asyncio.run(app.state.data_store.update_user(uid, {"plan": "pro"}))
+    payload = {"message": "Explain recursion"}
     for _ in range(3):  # free limit is 2
-        assert test_client.post("/api/chat", json=payload).status_code == 200
+        assert test_client.post("/api/chat", json=payload, headers=headers).status_code == 200
