@@ -289,7 +289,12 @@ function Documents({ onNavigate }) {
       const res = await apiService.askDocument(askDoc.id, userId, question);
       setAskMessages((m) => [
         ...m,
-        { role: "assistant", text: res.answer, grounded: res.grounded },
+        {
+          role: "assistant",
+          text: res.answer,
+          grounded: res.grounded,
+          citations: res.citations || [],
+        },
       ]);
     } catch (error) {
       setAskMessages((m) => [
@@ -1254,8 +1259,8 @@ function Documents({ onNavigate }) {
                   </p>
                 )}
                 {askMessages.map((m, idx) => (
+                  <div key={idx} className={m.role === "user" ? "flex justify-end" : ""}>
                   <div
-                    key={idx}
                     className={`max-w-[85%] rounded-xl px-4 py-2 whitespace-pre-wrap text-sm ${
                       m.role === "user"
                         ? "ml-auto bg-sky-600 text-white"
@@ -1267,6 +1272,21 @@ function Documents({ onNavigate }) {
                     }`}
                   >
                     {m.text}
+                  </div>
+                  {m.citations && m.citations.length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1 max-w-[85%]">
+                      {m.citations.map((c, i) => (
+                        <span
+                          key={i}
+                          title={c.excerpt}
+                          className="inline-flex items-center rounded-full bg-sky-50 border border-sky-200 px-2 py-0.5 text-xs text-sky-800"
+                        >
+                          📄 {c.document}
+                          {c.page ? ` · ${c.unit === "slide" ? "slide" : "p."} ${c.page}` : ""}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   </div>
                 ))}
                 {askLoading && <div className="text-gray-400 text-sm">Thinking…</div>}

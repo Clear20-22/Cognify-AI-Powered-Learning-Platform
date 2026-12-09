@@ -21,6 +21,7 @@ from app.schemas.document import (
     DocumentProcessResponse,
     DocumentAskRequest,
     DocumentAskResponse,
+    Citation,
 )
 from app.schemas.quiz_attempt import QuizSubmitRequest, QuizAttemptResponse
 from app.core.config import get_settings
@@ -436,15 +437,25 @@ async def ask_document(
         if document.processing_status != "completed":
             raise HTTPException(status_code=400, detail="Document is not ready for questions")
 
-        chunks = await doc_service.get_document_text_chunks(doc_id, effective_user_id)
-        if not chunks:
+        passages = await doc_service.get_document_passages(doc_id, effective_user_id)
+        if not passages:
             raise HTTPException(status_code=400, detail="No text extracted from document")
 
         enforce_ai_rate_limit(f"ai_user:{effective_user_id}")
         await usage_service.enforce(effective_user_id)
-        answer, grounded = await ai_service.answer_document_question(question, chunks)
+        answer, grounded, found = await ai_service.answer_document_question(question, passages)
         await usage_service.record(effective_user_id, "document_ask", question, answer)
-        return DocumentAskResponse(success=True, answer=answer, grounded=grounded)
+        unit = "slide" if document.file_type == "pptx" else "page"
+        citations = [
+            Citation(
+                document_id=doc_id, document=document.filename, page=c["page"],
+                unit=unit, excerpt=c["excerpt"],
+            )
+            for c in found
+        ]
+        return DocumentAskResponse(
+            success=True, answer=answer, grounded=grounded, citations=citations
+        )
     except AIQuotaExceededError as e:
         raise quota_exceeded_http(e)
     except AIRateLimitError as e:

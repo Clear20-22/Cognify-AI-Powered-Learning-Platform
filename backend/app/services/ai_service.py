@@ -266,8 +266,10 @@ Explanation: [explanation]
     NOT_IN_DOCUMENT = "I couldn't find that in this document."
 
     @staticmethod
-    def select_relevant_chunks(question: str, chunks: List[str], limit: int = 3) -> List[str]:
-        """Rank chunks by how many distinct question words they contain (keyword retrieval)."""
+    def select_relevant_passages(
+        question: str, passages: List[Dict[str, Any]], limit: int = 3
+    ) -> List[Dict[str, Any]]:
+        """Rank passages ({"page", "text"}) by how many distinct question words they contain."""
         import re
 
         stop = {"the", "and", "what", "which", "who", "how", "why", "when", "where", "does",
@@ -275,28 +277,80 @@ Explanation: [explanation]
                 "can", "you", "tell", "explain", "please", "document"}
         words = {w for w in re.findall(r"\w+", question.lower()) if len(w) > 2 and w not in stop}
         scored = []
-        for idx, chunk in enumerate(chunks):
-            low = chunk.lower()
+        for idx, passage in enumerate(passages):
+            low = passage["text"].lower()
             score = sum(1 for w in words if w in low)
             if score:
-                scored.append((-score, idx, chunk))
+                scored.append((-score, idx))
         scored.sort()
-        return [c for _, _, c in scored[:limit]]
+        return [passages[idx] for _, idx in scored[:limit]]
 
-    async def answer_document_question(self, question: str, chunks: List[str]) -> tuple[str, bool]:
-        """FR-DOC-07: answer using only the document. Returns (answer, grounded)."""
-        relevant = self.select_relevant_chunks(question, chunks)
+    @staticmethod
+    def select_relevant_chunks(question: str, chunks: List[str], limit: int = 3) -> List[str]:
+        """Same ranking for plain text chunks."""
+        picked = AIService.select_relevant_passages(
+            question, [{"page": None, "text": c} for c in chunks], limit
+        )
+        return [p["text"] for p in picked]
+
+    @staticmethod
+    def _split_used(answer: str, count: int) -> tuple[str, Optional[List[int]]]:
+        """Remove the trailing 'USED: 1, 3' line; return (answer, 0-based indexes or None)."""
+        import re
+
+        match = re.search(r"\n?\s*USED:\s*([^\n]*)\s*$", answer, re.IGNORECASE)
+        if not match:
+            return answer.strip(), None
+        clean = answer[: match.start()].strip()
+        numbers = [int(n) for n in re.findall(r"\d+", match.group(1))]
+        return clean, [n - 1 for n in numbers if 1 <= n <= count]
+
+    @staticmethod
+    def _citation(passage: Dict[str, Any]) -> Dict[str, Any]:
+        snippet = " ".join(passage["text"].split())
+        if len(snippet) > 200:
+            snippet = snippet[:200].rstrip() + "…"
+        return {"page": passage.get("page"), "excerpt": snippet}
+
+    async def answer_document_question(
+        self, question: str, passages: List[Dict[str, Any]]
+    ) -> tuple[str, bool, List[Dict[str, Any]]]:
+        """
+        FR-DOC-07 + S5: answer using only the document and say where it came from.
+
+        Returns (answer, grounded, citations) where each citation is
+        {"page": int | None, "excerpt": str}.
+        """
+        relevant = self.select_relevant_passages(question, passages)
         if not relevant:
-            return self.NOT_IN_DOCUMENT, False
-        excerpts = "\n\n---\n\n".join(relevant)
+            return self.NOT_IN_DOCUMENT, False, []
+        labelled = []
+        for number, passage in enumerate(relevant, start=1):
+            where = f" - page {passage['page']}" if passage.get("page") else ""
+            labelled.append(f"[Excerpt {number}{where}]\n{passage['text']}")
+        excerpts = "\n\n---\n\n".join(labelled)
         prompt = (
             "Answer the student's question using ONLY the document excerpts below. "
             f"If the excerpts do not contain the answer, reply exactly: {self.NOT_IN_DOCUMENT}\n"
-            "Be concise and answer in the language of the question.\n\n"
+            "Be concise and answer in the language of the question. "
+            "On the very last line write 'USED:' followed by the numbers of the excerpts "
+            "you used, for example 'USED: 1, 3'.\n\n"
             f"DOCUMENT EXCERPTS:\n{excerpts[:9000]}\n\nQUESTION: {question}"
         )
-        answer = (await self.generate_response_async(prompt)).strip()
-        return answer, not answer.startswith(self.NOT_IN_DOCUMENT)
+        raw = (await self.generate_response_async(prompt)).strip()
+        answer, used = self._split_used(raw, len(relevant))
+        if answer.startswith(self.NOT_IN_DOCUMENT):
+            return answer, False, []
+        chosen = relevant if used is None else [relevant[i] for i in dict.fromkeys(used)]
+        citations: List[Dict[str, Any]] = []
+        seen = set()
+        for passage in chosen:
+            key = passage.get("page") if passage.get("page") else id(passage)
+            if key in seen:
+                continue
+            seen.add(key)
+            citations.append(self._citation(passage))
+        return answer, True, citations
 
     async def generate_important_topics(self, text: str, max_topics: int = 10) -> List[str]:
         """FR-DOC-05: key topics of a document as a list, separate from the summary."""
