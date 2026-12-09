@@ -19,6 +19,7 @@ const toSummary = (user) => ({
   is_active: user.is_active,
   created_at: user.created_at,
   teacher_request: user.teacher_request || null,
+  department: user.department || "",
 });
 
 // Admin user management (FR-AUTH-09). The backend enforces admin-only access;
@@ -35,14 +36,23 @@ function AdminUsers({ onNavigate }) {
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [departments, setDepartments] = useState([]);
+  const [institutionReport, setInstitutionReport] = useState(null);
+  const [departmentName, setDepartmentName] = useState("");
 
   useEffect(() => {
     if (!isAdmin) return;
     const loadUsers = async () => {
       try {
         setLoading(true);
-        const data = await apiService.listUsers();
+        const [data, departmentData, report] = await Promise.all([
+          apiService.listUsers(),
+          apiService.listInstitutionDepartments(),
+          apiService.getInstitutionReport(),
+        ]);
         setUsers(data.users || []);
+        setDepartments(departmentData.departments || []);
+        setInstitutionReport(report);
         setError(null);
       } catch (err) {
         setError(err.message);
@@ -120,6 +130,93 @@ function AdminUsers({ onNavigate }) {
       setNotice({ type: "error", text: err.message });
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const addDepartment = async (e) => {
+    e.preventDefault();
+    const name = departmentName.trim();
+    if (!name) return;
+    try {
+      await apiService.addInstitutionDepartment(name);
+      setDepartments((current) =>
+        [...new Set([...current, name])].sort((a, b) => a.localeCompare(b))
+      );
+      setDepartmentName("");
+      setNotice({ type: "success", text: `Department ${name} added` });
+    } catch (err) {
+      setNotice({ type: "error", text: err.message });
+    }
+  };
+
+  const removeDepartment = async (name) => {
+    if (!window.confirm(`Remove department ${name}?`)) return;
+    try {
+      await apiService.removeInstitutionDepartment(name);
+      setDepartments((current) => current.filter((item) => item !== name));
+      setUsers((current) =>
+        current.map((item) =>
+          item.department === name ? { ...item, department: "" } : item
+        )
+      );
+      setNotice({ type: "success", text: `Department ${name} removed` });
+    } catch (err) {
+      setNotice({ type: "error", text: err.message });
+    }
+  };
+
+  const changeDepartment = async (target, department) => {
+    setBusyId(target.id);
+    try {
+      await apiService.assignUserDepartment(target.id, department);
+      setUsers((current) =>
+        current.map((item) =>
+          item.id === target.id ? { ...item, department } : item
+        )
+      );
+    } catch (err) {
+      setNotice({ type: "error", text: err.message });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const importStudents = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setLoading(true);
+      const result = await apiService.importInstitutionStudents(file);
+      const students = result.students || [];
+      if (students.length) {
+        // No email service yet (A1): download the one-time passwords to hand to students.
+        const quote = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const lines = ["email,department,temporary_password"].concat(
+          students.map((s) => [s.email, s.department, s.temporary_password].map(quote).join(","))
+        );
+        const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "imported-students-passwords.csv";
+        link.click();
+        URL.revokeObjectURL(url);
+      }
+      const skipped = result.skipped ? `; ${result.skipped} skipped (500-row limit)` : "";
+      setNotice({
+        type: "success",
+        text: `Imported ${result.imported} student(s); ${result.failed} failed${skipped}.${
+          students.length ? " One-time passwords were downloaded — share them privately; students should change them in Profile." : ""
+        }`,
+      });
+      const data = await apiService.listUsers();
+      setUsers(data.users || []);
+      setDepartments((await apiService.listInstitutionDepartments()).departments || []);
+      setInstitutionReport(await apiService.getInstitutionReport());
+    } catch (err) {
+      setNotice({ type: "error", text: err.message });
+    } finally {
+      setLoading(false);
+      e.target.value = "";
     }
   };
 
@@ -214,6 +311,59 @@ function AdminUsers({ onNavigate }) {
             ))}
           </div>
 
+          <div className="grid lg:grid-cols-2 gap-4 mb-6">
+            <section className="bg-white rounded-2xl border border-gray-200 p-5">
+              <h3 className="font-semibold text-gray-900 mb-3">Departments</h3>
+              <form onSubmit={addDepartment} className="flex gap-2 mb-3">
+                <input
+                  value={departmentName}
+                  onChange={(e) => setDepartmentName(e.target.value)}
+                  placeholder="Department name"
+                  className="flex-1 px-3 py-2 border border-gray-200 rounded-lg"
+                />
+                <button type="submit" className="px-4 py-2 bg-red-600 text-white rounded-lg font-semibold">
+                  Add
+                </button>
+              </form>
+              <div className="flex flex-wrap gap-2">
+                {departments.length === 0 ? (
+                  <p className="text-sm text-gray-500">No departments configured.</p>
+                ) : departments.map((department) => (
+                  <span key={department} className="inline-flex items-center gap-2 px-3 py-1.5 bg-gray-100 rounded-full text-sm">
+                    {department}
+                    <button
+                      type="button"
+                      onClick={() => removeDepartment(department)}
+                      className="text-red-600 hover:text-red-800"
+                      aria-label={`Remove ${department}`}
+                    >
+                      x
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </section>
+
+            <section className="bg-white rounded-2xl border border-gray-200 p-5">
+              <h3 className="font-semibold text-gray-900 mb-3">Bulk student import</h3>
+              <p className="text-sm text-gray-600 mb-3">
+                CSV columns: <code>email,name,department</code> (up to 500 rows).
+              </p>
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={importStudents}
+                aria-label="Import students CSV"
+                className="block w-full text-sm text-gray-600"
+              />
+              {institutionReport && (
+                <p className="mt-3 text-sm text-gray-700">
+                  Institution: {institutionReport.totals.students} students, {institutionReport.totals.teachers} teachers, {institutionReport.totals.departments} departments
+                </p>
+              )}
+            </section>
+          </div>
+
           {/* Filters */}
           <div className="flex flex-col sm:flex-row gap-3 mb-4">
             <input
@@ -286,6 +436,7 @@ function AdminUsers({ onNavigate }) {
                   <tr>
                     <th className="px-4 py-3 font-semibold">User</th>
                     <th className="px-4 py-3 font-semibold">Role</th>
+                    <th className="px-4 py-3 font-semibold">Department</th>
                     <th className="px-4 py-3 font-semibold">Status</th>
                     <th className="px-4 py-3 font-semibold">Joined</th>
                     <th className="px-4 py-3 font-semibold text-right">
@@ -349,6 +500,22 @@ function AdminUsers({ onNavigate }) {
                           {u.teacher_request === "declined" && (
                             <p className="mt-1 text-xs text-gray-500">Teacher request declined</p>
                           )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <select
+                            value={u.department || ""}
+                            onChange={(e) => changeDepartment(u, e.target.value)}
+                            disabled={busy}
+                            aria-label={`Department for ${u.email}`}
+                            className="px-3 py-2 border border-gray-200 rounded-lg bg-white disabled:opacity-60"
+                          >
+                            <option value="">No department</option>
+                            {departments.map((department) => (
+                              <option key={department} value={department}>
+                                {department}
+                              </option>
+                            ))}
+                          </select>
                         </td>
                         <td className="px-4 py-3">
                           <span

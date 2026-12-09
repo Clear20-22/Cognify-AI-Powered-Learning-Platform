@@ -288,7 +288,7 @@ study those topics with the AI.*
 - [ ] 🔴 **A5** Shorter access token + refresh token in an httpOnly cookie; "log out everywhere" — `W5` *(3 d)*
 - [ ] 🔴 **A6** Consent checkbox at signup (links to Privacy Policy/Terms); account delete + data export — `W8, W9` *(2 d)*
 - [ ] **A7** Sign in with Google — `W7` *(2 d)*
-- [ ] **A8** Institution admin panel: departments, many teachers, CSV bulk student import, institution report — *Later (B2B)* *(6 d)*
+- [x] **A8** Institution admin panel: departments, many teachers, CSV bulk student import, institution report — *Later (B2B)* *(6 d)*
 
 ### 🔵 SOJIB — AI, documents, repository health
 - [ ] 🔴 **S1** GitHub branch protection on `main`: PR required, 1 approving review, CI must pass, no force-push — `W30, W31` *(0.5 d)*
