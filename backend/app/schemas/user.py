@@ -58,6 +58,7 @@ class UserResponse(BaseModel):
     role: UserRole = Field(default=UserRole.STUDENT, description="User role")
     created_at: datetime = Field(..., description="Account creation timestamp")
     is_active: bool = Field(..., description="Account active status")
+    teacher_request: Optional[str] = Field(None, description="'pending' or 'declined' teacher request (A4)")
     preferences: Dict[str, Any] = Field(default_factory=dict, description="User preferences")
     learning_stats: Dict[str, Any] = Field(default_factory=dict, description="Learning statistics")
 
@@ -92,6 +93,7 @@ class UserSummary(BaseModel):
     role: UserRole = Field(default=UserRole.STUDENT, description="User role")
     is_active: bool = Field(default=True, description="Account active status")
     created_at: Optional[str] = Field(None, description="Account creation timestamp")
+    teacher_request: Optional[str] = Field(None, description="'pending' or 'declined' teacher request (A4)")
 
 
 class UserListResponse(BaseModel):
@@ -105,6 +107,12 @@ class UserStatusUpdate(BaseModel):
     """Schema for deactivating or reactivating an account (FR-AUTH-09)."""
 
     is_active: bool = Field(..., description="True to reactivate, False to deactivate")
+
+
+class TeacherRequestDecision(BaseModel):
+    """Schema for an admin approving or declining a teacher sign-up (A4)."""
+
+    approve: bool = Field(..., description="True to make the user a teacher, False to decline")
 
 
 class UserRoleUpdate(BaseModel):
