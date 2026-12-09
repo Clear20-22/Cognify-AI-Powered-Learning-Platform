@@ -39,9 +39,7 @@ class ApiService {
     try {
       const response = await fetch(`${this.baseURL}/api/chat`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: this.authHeaders('Sign in to use the AI chat'),
         body: JSON.stringify({
           message,
           user_id: userId,
@@ -97,9 +95,7 @@ class ApiService {
     try {
       const response = await fetch(`${this.baseURL}/api/chats/${chatId}`, {
         method: 'GET',
-        headers: {
-          'Content-Type': 'application/json'
-        }
+        headers: this.authHeaders('Sign in to view your chats')
       });
 
       if (!response.ok) {
@@ -117,9 +113,7 @@ class ApiService {
     try {
       const response = await fetch(`${this.baseURL}/api/users/${userId}/chats`, {
         method: 'GET',
-        headers: {
-          'Content-Type': 'application/json'
-        }
+        headers: this.authHeaders('Sign in to view your chats')
       });
 
       if (!response.ok) {
@@ -1144,9 +1138,7 @@ class ApiService {
     try {
       const response = await fetch(`${this.baseURL}/api/chat`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: this.authHeaders('Sign in to use the AI chat'),
         signal: controller.signal,
         body: JSON.stringify({
           message,
