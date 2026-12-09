@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     SIGNIN_FAILED_PER_IP: int = 30
     SIGNUP_PER_IP: int = 50
 
+    # Teacher sign-up (A4): comma-separated invite codes that make a new account a
+    # teacher straight away. Without a valid code an admin must approve the request.
+    TEACHER_INVITE_CODES: str = ""
+    # Turn off only for local development/demos: then any sign-up may choose teacher.
+    TEACHER_SIGNUP_REQUIRES_APPROVAL: bool = True
+
     # AI Service Settings
     GROQ_API_KEY: Optional[str] = None
     GEMINI_API_KEY: Optional[str] = None

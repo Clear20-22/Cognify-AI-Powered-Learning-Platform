@@ -46,3 +46,13 @@ def reset_auth_rate_limiter():
     auth_rate_limiter.reset()
     yield
     auth_rate_limiter.reset()
+
+
+@pytest.fixture(autouse=True)
+def teacher_signup_without_approval(monkeypatch):
+    """
+    Most tests sign up teachers directly. Teacher approval (A4) is switched off
+    here; tests in test_teacher_approval.py switch it back on.
+    """
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "TEACHER_SIGNUP_REQUIRES_APPROVAL", False)
