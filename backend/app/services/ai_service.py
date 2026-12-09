@@ -3,12 +3,44 @@ AI Service - Handles AI/ML operations with Groq, Gemini, and Mock providers.
 Refactored with Strategy, Factory Method, Chain of Responsibility, and Resilience Decorator patterns.
 """
 
+import asyncio
 import os
 import logging
 from typing import List, Dict, Any, Optional
+from app.core.config import get_settings
+from app.core.security import SlidingWindowLimiter
 from app.services.ai_providers import AIProviderFactory, AIProviderChain
 
 logger = logging.getLogger(__name__)
+
+# Shared per-user/per-IP AI request rate limiter (FR-AI-10)
+ai_rate_limiter = SlidingWindowLimiter()
+
+
+class AITimeoutError(Exception):
+    """Raised when an AI provider call exceeds the configured timeout (FR-AI-09)."""
+
+
+class AIRateLimitError(Exception):
+    """Raised when a user exceeds the AI request rate limit (FR-AI-10)."""
+
+    def __init__(self, retry_after: int, limit: int):
+        self.retry_after = retry_after
+        self.limit = limit
+        super().__init__(
+            f"AI rate limit exceeded ({limit} requests per hour). Please retry in {retry_after} seconds."
+        )
+
+
+def enforce_ai_rate_limit(key: str) -> None:
+    """Check and record an AI request against the configured hourly rate limit."""
+    settings = get_settings()
+    limit = settings.AI_RATE_LIMIT_PER_HOUR
+    window = settings.AI_RATE_LIMIT_WINDOW_SECONDS
+    retry_after = ai_rate_limiter.retry_after(key, limit, window)
+    if retry_after is not None:
+        raise AIRateLimitError(retry_after=retry_after, limit=limit)
+    ai_rate_limiter.hit(key, window)
 
 
 class AIService:
@@ -33,6 +65,54 @@ class AIService:
     def generate_response(self, prompt: str, context: Optional[str] = None) -> str:
         """Generate AI response through provider strategy chain."""
         return self.chain.execute("generate_response", prompt, context)
+
+    async def generate_response_async(
+        self,
+        prompt: str,
+        context: Optional[str] = None,
+        timeout: Optional[float] = None,
+    ) -> str:
+        """Generate AI response asynchronously with a hard timeout (FR-AI-09)."""
+        effective_timeout = (
+            timeout if timeout is not None else float(get_settings().AI_REQUEST_TIMEOUT_SECONDS)
+        )
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(self.generate_response, prompt, context),
+                timeout=effective_timeout,
+            )
+        except asyncio.TimeoutError as exc:
+            logger.warning(f"⏱️ AI request timed out after {effective_timeout}s")
+            raise AITimeoutError(
+                f"AI request timed out after {int(effective_timeout)} seconds. Please try again."
+            ) from exc
+
+    async def generate_chat_conversation_async(
+        self,
+        topic: str,
+        difficulty: str = "intermediate",
+        num_exchanges: int = 3,
+        timeout: Optional[float] = None,
+    ) -> List[Dict[str, str]]:
+        """Generate an educational chat conversation asynchronously with a timeout (FR-AI-09)."""
+        effective_timeout = (
+            timeout if timeout is not None else float(get_settings().AI_REQUEST_TIMEOUT_SECONDS)
+        )
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(
+                    self.generate_chat_conversation,
+                    topic,
+                    difficulty,
+                    num_exchanges,
+                ),
+                timeout=effective_timeout,
+            )
+        except asyncio.TimeoutError as exc:
+            logger.warning(f"⏱️ AI chat creation timed out after {effective_timeout}s")
+            raise AITimeoutError(
+                f"AI request timed out after {int(effective_timeout)} seconds. Please try again."
+            ) from exc
 
     def generate_chat_conversation(
         self,

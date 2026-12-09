@@ -70,9 +70,9 @@
 - [ ] Reuse questions from a course question bank `FR-QZ-11`
 
 ### AI Assistant guards
-- [ ] Visible "AI may be inaccurate — verify" disclaimer `FR-AI-07`
-- [ ] 30s timeout → clear error, keep input, allow retry `FR-AI-09`
-- [ ] Rate-limit AI requests (default 30/hour) `FR-AI-10`
+- [x] Visible "AI may be inaccurate — verify" disclaimer `FR-AI-07`
+- [x] 30s timeout → clear error, keep input, allow retry `FR-AI-09`
+- [x] Rate-limit AI requests (default 30/hour) `FR-AI-10`
 - [ ] Save an AI response as a note `FR-AI-06`
 - [ ] Teacher reviews/edits AI-generated questions before publishing `FR-AI-05`
 

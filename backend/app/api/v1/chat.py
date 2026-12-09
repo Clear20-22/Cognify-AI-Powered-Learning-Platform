@@ -2,7 +2,7 @@
 Chat Routes - Chat and messaging endpoints
 """
 
-from fastapi import APIRouter, HTTPException, status, Depends
+from fastapi import APIRouter, HTTPException, Request, status, Depends
 import logging
 from typing import List
 from app.schemas.chat import (
@@ -13,6 +13,7 @@ from app.schemas.chat import (
     ChatDetailResponse,
     MessageResponse
 )
+from app.services.ai_service import AITimeoutError, AIRateLimitError, enforce_ai_rate_limit
 from app.services.chat_service import ChatService
 from app.api.deps import get_chat_service
 
@@ -20,9 +21,17 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+def _ai_rate_limit_key(http_request: Request, user_id: str | None) -> str:
+    if user_id:
+        return f"ai_user:{user_id}"
+    host = http_request.client.host if http_request.client else "unknown"
+    return f"ai_ip:{host}"
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def send_message(
     request: ChatRequest,
+    http_request: Request,
     chat_service: ChatService = Depends(get_chat_service)
 ):
     """
@@ -37,6 +46,8 @@ async def send_message(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Message cannot be empty"
             )
+
+        enforce_ai_rate_limit(_ai_rate_limit_key(http_request, request.user_id))
         
         logger.info(f"💬 Processing chat message: {request.message[:50]}...")
         
@@ -49,6 +60,17 @@ async def send_message(
         
         return ChatResponse(**result)
         
+    except AIRateLimitError as e:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(e),
+            headers={"Retry-After": str(e.retry_after)},
+        )
+    except AITimeoutError as e:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail=str(e),
+        )
     except HTTPException:
         raise
     except Exception as e:
@@ -62,6 +84,7 @@ async def send_message(
 @router.post("/chats", response_model=ChatCreateResponse)
 async def create_chat(
     request: ChatCreateRequest,
+    http_request: Request,
     chat_service: ChatService = Depends(get_chat_service)
 ):
     """
@@ -70,6 +93,7 @@ async def create_chat(
     This generates an educational conversation on a specific topic.
     """
     try:
+        enforce_ai_rate_limit(_ai_rate_limit_key(http_request, request.user_id))
         logger.info(f"📝 Creating chat: {request.topic} ({request.difficulty})")
         
         result = await chat_service.create_chat(
@@ -92,6 +116,17 @@ async def create_chat(
             message="Chat created successfully"
         )
         
+    except AIRateLimitError as e:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(e),
+            headers={"Retry-After": str(e.retry_after)},
+        )
+    except AITimeoutError as e:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail=str(e),
+        )
     except Exception as e:
         logger.error(f"Create chat error: {e}")
         raise HTTPException(

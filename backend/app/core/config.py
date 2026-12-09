@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     AI_MODEL_GROQ: str = "openai/gpt-oss-120b"
     AI_MODEL_GEMINI: str = "gemini-3.8-flash"
     AI_MAX_TOKENS: int = 2048
+    AI_REQUEST_TIMEOUT_SECONDS: int = 30
+    AI_RATE_LIMIT_PER_HOUR: int = 30
+    AI_RATE_LIMIT_WINDOW_SECONDS: int = 3600
     
     # Logging
     LOG_LEVEL: str = "INFO"

@@ -1095,6 +1095,51 @@ class ApiService {
       return { success: false, attempt: null };
     }
   }
+
+  // SOJIB: Chat message with 30s timeout & backend error detail (FR-AI-09, FR-AI-10)
+  async sendChatMessageWithGuard(message, userId, context = null, chatId = null, timeoutMs = 30000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(`${this.baseURL}/api/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          message,
+          user_id: userId,
+          context,
+          chat_id: chatId
+        })
+      });
+
+      if (!response.ok) {
+        let detail = `HTTP error! status: ${response.status}`;
+        try {
+          const errBody = await response.json();
+          if (errBody?.detail) detail = errBody.detail;
+        } catch {
+          // ignore non-JSON error bodies
+        }
+        const err = new Error(detail);
+        err.status = response.status;
+        throw err;
+      }
+
+      return await response.json();
+    } catch (error) {
+      if (error.name === 'AbortError') {
+        const timeoutErr = new Error('AI request timed out after 30 seconds. Please try again.');
+        timeoutErr.status = 504;
+        throw timeoutErr;
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 }
 
 export const apiService = new ApiService();

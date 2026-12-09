@@ -229,9 +229,9 @@ would pollute the shared database.
 ## ⏳ Phase 1 — Still pending (finish these first)
 
 ### 🔵 SOJIB — AI & Document polish
-- [ ] Visible "AI may be inaccurate — verify" disclaimer in chat — `FR-AI-07`
-- [ ] 30s AI timeout → clear error, keep input, allow retry — `FR-AI-09`
-- [ ] AI request rate-limit (default 30/hour/user) — `FR-AI-10`
+- [x] Visible "AI may be inaccurate — verify" disclaimer in chat — `FR-AI-07`
+- [x] 30s AI timeout → clear error, keep input, allow retry — `FR-AI-09`
+- [x] AI request rate-limit (default 30/hour/user) — `FR-AI-10`
 - [ ] Document "important topics" list (separate from summary) — `FR-DOC-05`
 - [ ] Ask-questions-about-a-document (doc-grounded Q&A) — `FR-DOC-07`
 - [ ] Mark upload **Failed** when no extractable text (scanned PDF) — `FR-DOC-03`

@@ -55,3 +55,84 @@ def test_retry_decorator_exhaustion():
 
     with pytest.raises(RuntimeError):
         failing_func()
+
+
+@pytest.mark.asyncio
+async def test_ai_service_timeout_raises_ai_timeout_error():
+    import time
+    from app.services.ai_service import AIService, AITimeoutError
+
+    service = AIService()
+
+    def slow_generate(prompt, context=None):
+        time.sleep(0.2)
+        return "too late"
+
+    service.generate_response = slow_generate
+
+    with pytest.raises(AITimeoutError, match="timed out"):
+        await service.generate_response_async("Hello", timeout=0.05)
+
+
+def test_chat_endpoint_returns_504_on_timeout(test_client, monkeypatch):
+    from app.services.ai_service import AIService, AITimeoutError
+
+    async def mock_timeout(self, prompt, context=None, timeout=None):
+        raise AITimeoutError("AI request timed out after 30 seconds. Please try again.")
+
+    monkeypatch.setattr(AIService, "generate_response_async", mock_timeout)
+
+    res = test_client.post(
+        "/api/chat",
+        json={"message": "Explain photosynthesis", "user_id": "student_timeout_1"},
+    )
+    assert res.status_code == 504
+    assert "timed out" in res.json()["detail"].lower()
+
+
+def test_chat_endpoint_rate_limit_per_user(test_client, monkeypatch):
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "AI_RATE_LIMIT_PER_HOUR", 2)
+
+    for i in range(2):
+        res = test_client.post(
+            "/api/chat",
+            json={"message": f"Question {i}", "user_id": "student_rl_1"},
+        )
+        assert res.status_code == 200
+
+    blocked = test_client.post(
+        "/api/chat",
+        json={"message": "Question 3", "user_id": "student_rl_1"},
+    )
+    assert blocked.status_code == 429
+    assert "Retry-After" in blocked.headers
+    assert "rate limit" in blocked.json()["detail"].lower()
+
+    # Different user still has their own quota
+    other = test_client.post(
+        "/api/chat",
+        json={"message": "Question 1", "user_id": "student_rl_2"},
+    )
+    assert other.status_code == 200
+
+
+def test_create_chat_endpoint_rate_limit(test_client, monkeypatch):
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "AI_RATE_LIMIT_PER_HOUR", 1)
+
+    ok = test_client.post(
+        "/api/chats",
+        json={"user_id": "student_rl_3", "topic": "Calculus", "difficulty": "beginner"},
+    )
+    assert ok.status_code == 200
+
+    blocked = test_client.post(
+        "/api/chats",
+        json={"user_id": "student_rl_3", "topic": "Physics", "difficulty": "beginner"},
+    )
+    assert blocked.status_code == 429
