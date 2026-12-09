@@ -209,6 +209,16 @@ function ProfileSettings({ onNavigate }) {
                 <dd className="font-medium text-gray-900">
                   {ROLE_LABELS[role] || ROLE_LABELS.student}
                 </dd>
+                {user?.teacherRequest === "pending" && (
+                  <p className="mt-1 text-xs text-yellow-700">
+                    Teacher request waiting for admin approval
+                  </p>
+                )}
+                {user?.teacherRequest === "declined" && (
+                  <p className="mt-1 text-xs text-gray-500">
+                    Teacher request was declined. Contact an administrator.
+                  </p>
+                )}
               </div>
               <div>
                 <dt className="text-gray-500">Member since</dt>

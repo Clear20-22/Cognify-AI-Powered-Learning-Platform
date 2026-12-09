@@ -42,7 +42,8 @@ def _token_response(result: dict) -> TokenResponse:
         email=user["email"],
         full_name=user.get("full_name", user.get("name", "")),
         role=user["role"],
-        created_at=_iso(user.get("created_at"))
+        created_at=_iso(user.get("created_at")),
+        teacher_request=user.get("teacher_request")
     )
 
 
@@ -73,7 +74,8 @@ def _current_user_response(user: dict) -> CurrentUserResponse:
         full_name=user.get("full_name", user.get("name", "")),
         role=user["role"],
         is_active=user.get("is_active", True),
-        created_at=_iso(user.get("created_at"))
+        created_at=_iso(user.get("created_at")),
+        teacher_request=user.get("teacher_request")
     )
 
 
@@ -99,6 +101,8 @@ async def sign_up(
             role=request.role,
             consent=request.consent,
             consent_version=request.consent_version,
+            self_signup=True,
+            teacher_invite_code=request.teacherInviteCode
         )
         return _token_response(result)
 

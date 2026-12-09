@@ -25,6 +25,7 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
     confirmPassword: "",
     role: "student",
     consent: false,
+    teacherInviteCode: "",
   });
 
   const { signUp, signIn } = useAuth();
@@ -95,6 +96,7 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
           formData.password,
           formData.fullName,
           formData.role,
+          formData.teacherInviteCode,
           formData.consent
         );
 
@@ -103,7 +105,9 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
         } else {
           // Successfully signed up - DON'T auto sign in, show sign in page
           setSuccessMessage(
-            "Account created successfully! Please sign in with your credentials."
+            result.user?.teacherRequest === "pending"
+              ? "Account created! Your teacher request is waiting for an admin to approve it. You can sign in and use Cognify as a student until then."
+              : "Account created successfully! Please sign in with your credentials."
           );
           setMode("signin");
           // Clear the password fields but keep email
@@ -162,6 +166,7 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
       password: "",
       confirmPassword: "",
       role: "student",
+      teacherInviteCode: "",
     });
   };
 
@@ -374,6 +379,32 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
                         </button>
                       ))}
                     </div>
+                    {formData.role === "teacher" && (
+                      <div className="mt-3">
+                        <label
+                          htmlFor="teacher-invite-code"
+                          className="block text-sm font-semibold text-gray-700 mb-2"
+                        >
+                          Institution invite code{" "}
+                          <span className="font-normal text-gray-500">(optional)</span>
+                        </label>
+                        <input
+                          id="teacher-invite-code"
+                          type="text"
+                          name="teacherInviteCode"
+                          value={formData.teacherInviteCode}
+                          onChange={handleInputChange}
+                          maxLength={64}
+                          autoComplete="off"
+                          placeholder="e.g. CAMPUS-2026"
+                          className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent transition-all outline-none"
+                        />
+                        <p className="mt-1 text-xs text-gray-500">
+                          Without a code, an admin approves your teacher account. Until then
+                          you can use Cognify as a student.
+                        </p>
+                      </div>
+                    )}
                   </div>
                 )}
 

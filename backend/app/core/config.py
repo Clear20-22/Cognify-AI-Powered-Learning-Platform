@@ -59,15 +59,45 @@ class Settings(BaseSettings):
     SIGNIN_FAILED_PER_IP: int = 30
     SIGNUP_PER_IP: int = 50
 
+    # Teacher sign-up (A4): comma-separated invite codes that make a new account a
+    # teacher straight away. Without a valid code an admin must approve the request.
+    TEACHER_INVITE_CODES: str = ""
+    # Turn off only for local development/demos: then any sign-up may choose teacher.
+    TEACHER_SIGNUP_REQUIRES_APPROVAL: bool = True
+    # Document uploads: the ONE source of truth for the size limit (backend check,
+    # API docs, and the frontend via GET /api/documents/upload-limit)
+    DOCUMENT_MAX_UPLOAD_MB: int = 50
+
+    # OCR for scanned PDFs (S6 / W15). Languages are Tesseract codes joined by "+"
+    # (eng = English, ben = Bangla); ones that are not installed are skipped.
+    OCR_LANGUAGES: str = "eng+ben"
+    OCR_DPI: int = 250
+    OCR_PAGE_TIMEOUT_SECONDS: int = 60
+    OCR_MAX_PAGES: int = 100  # pages OCR-ed per document, to bound processing time
+
     # AI Service Settings
     GROQ_API_KEY: Optional[str] = None
     GEMINI_API_KEY: Optional[str] = None
     AI_MODEL_GROQ: str = "openai/gpt-oss-120b"
     AI_MODEL_GEMINI: str = "gemini-3.8-flash"
     AI_MAX_TOKENS: int = 2048
+    AI_REQUEST_TIMEOUT_SECONDS: int = 30
+    AI_RATE_LIMIT_PER_HOUR: int = 30
+    AI_RATE_LIMIT_WINDOW_SECONDS: int = 3600
+    # Daily AI request quota per plan (UTC day) - S4 / W13
+    AI_DAILY_LIMIT_FREE: int = 20
+    AI_DAILY_LIMIT_PRO: int = 200
+    # Blended price used for the cost ESTIMATE shown in usage (USD per 1,000 tokens)
+    AI_COST_PER_1K_TOKENS_USD: float = 0.001
     
     # Logging
     LOG_LEVEL: str = "INFO"
+    LOG_JSON: bool = False  # true = one JSON object per log line (production)
+
+    # Error monitoring (Sentry). Off unless SENTRY_DSN is set.
+    SENTRY_DSN: Optional[str] = None
+    SENTRY_ENVIRONMENT: str = "development"
+    SENTRY_TRACES_SAMPLE_RATE: float = 0.0
     
     class Config:
         env_file = ".env"
