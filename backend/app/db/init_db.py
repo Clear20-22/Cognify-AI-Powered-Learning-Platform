@@ -23,6 +23,8 @@ class InMemoryDataStore(IDataStore):
         self.classroom_announcements: Dict[str, Dict[str, Any]] = {}
         self.submissions: Dict[str, Dict[str, Any]] = {}
         self.files: Dict[str, Dict[str, Any]] = {}
+        self.quizzes: Dict[str, Dict[str, Any]] = {}
+        self.quiz_attempts: Dict[str, Dict[str, Any]] = {}
     # User methods
     async def add_user(self, user_id: str, user_data: Dict[str, Any]) -> Dict[str, Any]:
         user_data["id"] = user_id
@@ -281,3 +283,53 @@ class InMemoryDataStore(IDataStore):
 
     async def delete_file(self, file_id: str) -> bool:
         return self.files.pop(file_id, None) is not None
+
+    # Teacher quiz methods (MIM — FR-QZ)
+    async def add_quiz(self, quiz_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        data["id"] = quiz_id
+        data["created_at"] = datetime.now().isoformat()
+        self.quizzes[quiz_id] = data
+        return data
+
+    async def get_quiz(self, quiz_id: str) -> Optional[Dict[str, Any]]:
+        return self.quizzes.get(quiz_id)
+
+    async def list_quizzes(self, filters: Dict[str, Any], limit: int = 500) -> List[Dict[str, Any]]:
+        matching = [q for q in self.quizzes.values() if self._matches(q, filters)]
+        return sorted(matching, key=lambda x: x.get("created_at", ""), reverse=True)[:limit]
+
+    async def update_quiz(self, quiz_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if quiz_id in self.quizzes:
+            self.quizzes[quiz_id].update(updates)
+            self.quizzes[quiz_id]["updated_at"] = datetime.now().isoformat()
+            return self.quizzes[quiz_id]
+        return None
+
+    async def delete_quiz(self, quiz_id: str) -> bool:
+        return self.quizzes.pop(quiz_id, None) is not None
+
+    async def add_quiz_attempt(self, attempt_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        data["id"] = attempt_id
+        data["created_at"] = datetime.now().isoformat()
+        self.quiz_attempts[attempt_id] = data
+        return data
+
+    async def get_quiz_attempt(self, attempt_id: str) -> Optional[Dict[str, Any]]:
+        return self.quiz_attempts.get(attempt_id)
+
+    async def list_quiz_attempts(self, filters: Dict[str, Any], limit: int = 5000) -> List[Dict[str, Any]]:
+        matching = [a for a in self.quiz_attempts.values() if self._matches(a, filters)]
+        return sorted(matching, key=lambda x: x.get("created_at", ""), reverse=True)[:limit]
+
+    async def update_quiz_attempt(self, attempt_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if attempt_id in self.quiz_attempts:
+            self.quiz_attempts[attempt_id].update(updates)
+            self.quiz_attempts[attempt_id]["updated_at"] = datetime.now().isoformat()
+            return self.quiz_attempts[attempt_id]
+        return None
+
+    async def delete_quiz_attempts(self, filters: Dict[str, Any]) -> int:
+        doomed = [aid for aid, a in self.quiz_attempts.items() if self._matches(a, filters)]
+        for aid in doomed:
+            del self.quiz_attempts[aid]
+        return len(doomed)

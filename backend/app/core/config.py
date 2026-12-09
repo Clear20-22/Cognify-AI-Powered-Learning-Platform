@@ -64,6 +64,9 @@ class Settings(BaseSettings):
     TEACHER_INVITE_CODES: str = ""
     # Turn off only for local development/demos: then any sign-up may choose teacher.
     TEACHER_SIGNUP_REQUIRES_APPROVAL: bool = True
+    # Document uploads: the ONE source of truth for the size limit (backend check,
+    # API docs, and the frontend via GET /api/documents/upload-limit)
+    DOCUMENT_MAX_UPLOAD_MB: int = 50
 
     # AI Service Settings
     GROQ_API_KEY: Optional[str] = None
@@ -71,6 +74,9 @@ class Settings(BaseSettings):
     AI_MODEL_GROQ: str = "openai/gpt-oss-120b"
     AI_MODEL_GEMINI: str = "gemini-3.8-flash"
     AI_MAX_TOKENS: int = 2048
+    AI_REQUEST_TIMEOUT_SECONDS: int = 30
+    AI_RATE_LIMIT_PER_HOUR: int = 30
+    AI_RATE_LIMIT_WINDOW_SECONDS: int = 3600
     
     # Logging
     LOG_LEVEL: str = "INFO"

@@ -26,3 +26,6 @@ router.include_router(live_router)
 # Assignments (AKRAM)
 from app.api.v1 import assignments  # noqa: E402
 router.include_router(assignments.router, tags=["Assignments"])
+# MIM — Teacher quizzes and topic analytics (FR-QZ-01..09, FR-ANL-03/04)
+from app.api.v1 import quizzes  # noqa: E402
+router.include_router(quizzes.router)

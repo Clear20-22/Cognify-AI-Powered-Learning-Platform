@@ -137,6 +137,7 @@ function ChatPage({ onNavigate }) {
   const { chatId } = useParams(); // Get chatId from URL
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [chatError, setChatError] = useState(null);
   const [showNewChatModal, setShowNewChatModal] = useState(false);
   const [newChatSubject, setNewChatSubject] = useState("");
   const [currentChatSubject, setCurrentChatSubject] = useState("");
@@ -584,30 +585,34 @@ function ChatPage({ onNavigate }) {
     setShowNewChatModal(false);
   };
 
-  const sendMessage = async () => {
-    if (!input.trim() || isLoading) return;
+  const sendMessage = async (overrideText = null) => {
+    const rawText = typeof overrideText === "string" ? overrideText : input;
+    const currentInput = rawText.trim();
+    if (!currentInput || isLoading) return;
 
+    const userMsgId = Date.now();
     const userMessage = {
-      id: Date.now(),
+      id: userMsgId,
       from: "user",
-      text: input.trim(),
+      text: currentInput,
     };
 
-    // Add user message immediately
+    // Add user message optimistically; keep input until request succeeds (FR-AI-09)
     setMessages((prev) => [...prev, userMessage]);
-    const currentInput = input.trim();
-    setInput("");
+    setChatError(null);
     setSelectedFiles([]); // Clear selected files
     setIsLoading(true);
 
     try {
-      // Get AI response with chat_id for persistence
-      const result = await apiService.sendMessage(
-        currentInput, 
-        userId, 
-        null, 
+      // Get AI response with 30s timeout and chat_id for persistence
+      const result = await apiService.sendChatMessageWithGuard(
+        currentInput,
+        userId,
+        null,
         currentChat?.chat_id
       );
+
+      setInput("");
 
       // Update chat_id if this was a new conversation
       if (result.chat_id && !currentChat?.chat_id) {
@@ -628,15 +633,15 @@ function ChatPage({ onNavigate }) {
       noteReplyIfAway(result.chat_id || currentChat?.chat_id);
     } catch (error) {
       console.error("Failed to get AI response:", error);
-
-      // Add error message
-      const errorMessage = {
-        id: Date.now() + 1,
-        from: "ai",
-        text: "Sorry, I'm having trouble connecting to the AI service. Please try again later.",
-      };
-
-      setMessages((prev) => [...prev, errorMessage]);
+      // Remove failed optimistic user message and preserve input for retry (FR-AI-09)
+      setMessages((prev) => prev.filter((m) => m.id !== userMsgId));
+      setInput(currentInput);
+      setChatError({
+        message:
+          error?.message ||
+          "Sorry, I'm having trouble connecting to the AI service. Please try again.",
+        failedText: currentInput,
+      });
     } finally {
       setIsLoading(false);
     }
@@ -1502,6 +1507,33 @@ function ChatPage({ onNavigate }) {
               </div>
             )}
 
+            {chatError && (
+              <div
+                role="alert"
+                className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
+              >
+                <span>{chatError.message}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => sendMessage(chatError.failedText)}
+                    disabled={isLoading}
+                    className="rounded-lg bg-red-600 px-3 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                  >
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChatError(null)}
+                    className="text-xs text-red-500 hover:text-red-700"
+                    aria-label="Dismiss error"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
+
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1571,6 +1603,9 @@ function ChatPage({ onNavigate }) {
                 </svg>
               </button>
             </form>
+            <p className="mt-2 text-center text-xs text-gray-500">
+              AI may be inaccurate — verify important information.
+            </p>
           </div>
         </div>
       </div>
