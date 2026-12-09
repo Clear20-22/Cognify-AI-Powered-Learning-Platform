@@ -5,10 +5,12 @@ Refactored with Strategy, Factory Method, Chain of Responsibility, and Resilienc
 
 import asyncio
 import os
+import re
 import logging
 from typing import List, Dict, Any, Optional
 from app.core.config import get_settings
 from app.core.security import SlidingWindowLimiter
+from app.services.quiz_validation import validate_questions
 from app.services.ai_providers import AIProviderFactory, AIProviderChain
 
 logger = logging.getLogger(__name__)
@@ -19,6 +21,10 @@ ai_rate_limiter = SlidingWindowLimiter()
 
 class AITimeoutError(Exception):
     """Raised when an AI provider call exceeds the configured timeout (FR-AI-09)."""
+
+
+class QuizGenerationError(Exception):
+    """Raised when the AI could not produce any valid quiz question (S7)."""
 
 
 class AIRateLimitError(Exception):
@@ -188,62 +194,102 @@ A: [Expert answer]"""
         language_instruction = f"\nWrite all content in {language} language." if language != "English" else ""
         prompt = f"""Create {num_questions} {difficulty} level exam questions about {topic}.{language_instruction}
 
+{self.QUIZ_FORMAT}"""
+        return self._valid_questions(prompt, num_questions, topic)
+
+    QUIZ_FORMAT = """Use exactly this format for every question:
 Question 1: [your question text]
 A) [option A]
 B) [option B]
 C) [option C]
 D) [option D]
-Correct: A
-Explanation: [explanation]
-"""
-        raw_text = self.generate_response(prompt)
-        parsed = self._parse_exam_questions(raw_text)
-        return parsed if parsed else self._demo_exam(topic, num_questions)
+Correct: [one letter: A, B, C or D]
+Explanation: [why that option is correct]
+
+Rules: exactly four different options, exactly ONE correct answer, and the explanation
+must support the letter you give."""
+
+    def _valid_questions(self, prompt: str, num_questions: int, demo_topic: str) -> List[Dict[str, Any]]:
+        """
+        Ask the AI, keep only questions that pass validation (S7), retry once if none do.
+
+        With no live AI (demo mode) the demo exam is returned; with a live AI that keeps
+        producing unusable output we raise instead of showing fake questions as real.
+        """
+        demo_mode = self.active_provider is None
+        for attempt in (1, 2):
+            parsed = self._parse_exam_questions(self.generate_response(prompt))
+            if parsed:
+                if len(parsed) < num_questions:
+                    logger.warning("AI gave %d valid questions, %d requested", len(parsed), num_questions)
+                return parsed[:num_questions]
+            if demo_mode:
+                break
+            logger.warning("AI quiz attempt %d produced no valid questions", attempt)
+        if demo_mode:
+            return self._demo_exam(demo_topic, num_questions)
+        raise QuizGenerationError(
+            "The AI could not produce a valid quiz this time. Please try again."
+        )
+
+    _QUESTION_LINE = re.compile(
+        r"^\W*(?:\d+[.)]\s*)?(?:question|\u09aa\u09cd\u09b0\u09b6\u09cd\u09a8|\u0938\u0935\u093e\u0932|pregunta|frage)\s*\d*\s*[:\u0964]",
+        re.IGNORECASE,
+    )
+    _OPTION_LINE = re.compile(r"^[\(\[]?[A-Da-d\u0995\u0996\u0997\u0998][\)\.]\s*")
+    _ANSWER_LINE = re.compile(r"^\W*(?:correct(?:\s+answer)?|answer|\u09b8\u09a0\u09bf\u0995(?:\s+\u0989\u09a4\u09cd\u09a4\u09b0)?|\u0989\u09a4\u09cd\u09a4\u09b0)\s*[:\u0964]?", re.IGNORECASE)
+    _EXPLANATION_LINE = re.compile(r"^\W*(?:explanation|\u09ac\u09cd\u09af\u09be\u0996\u09cd\u09af\u09be|\u0935\u094d\u092f\u093e\u0916\u094d\u092f\u093e)\s*[:\u0964]", re.IGNORECASE)
 
     def _parse_exam_questions(self, text: str) -> List[Dict[str, Any]]:
-        """Parse raw AI output into structured exam questions."""
-        questions = []
-        current = {}
-        question_lines = []
+        """
+        Parse raw AI output into validated exam questions (S7).
 
-        for line in text.split('\n'):
+        Questions that fail validation (not exactly 4 distinct options, no single
+        correct answer, explanation contradicting the key, duplicates) are dropped
+        and logged. Returns [] when nothing valid was produced; callers decide
+        whether to retry or fall back to the demo exam.
+        """
+        candidates: List[Dict[str, Any]] = []
+        current: Dict[str, Any] = {}
+        question_lines: List[str] = []
+
+        def finish() -> None:
+            if current and (current.get("question") or question_lines):
+                if question_lines and not current.get("options"):
+                    current["question"] = " ".join(question_lines).strip()
+                candidates.append(dict(current))
+
+        for line in text.split("\n"):
             line = line.strip()
             if not line:
                 continue
 
-            if any(marker in line.lower() for marker in ['question', 'প্রশ্ন', 'सवाल', 'pregunta', 'frage']) and (':' in line or '।' in line):
-                if current and current.get("question"):
-                    questions.append(current)
-                separator = ':' if ':' in line else '।'
-                q_text = line.split(separator, 1)[1].strip() if separator in line else ""
-                current = {"question": q_text, "options": [], "question_lines": []}
+            if self._QUESTION_LINE.match(line):
+                finish()
+                q_text = re.split(r"[:\u0964]", line, maxsplit=1)[1].strip()
+                current = {"question": q_text, "options": []}
                 question_lines = [q_text] if q_text else []
-            elif line.startswith(('A)', 'B)', 'C)', 'D)', 'a)', 'b)', 'c)', 'd)', 'A.', 'B.', 'C.', 'D.', 'ক)', 'খ)', 'গ)', 'ঘ)')):
-                if question_lines and current:
+            elif not current:
+                continue
+            elif self._EXPLANATION_LINE.match(line):
+                current["explanation"] = re.split(r"[:\u0964]", line, maxsplit=1)[1].strip()
+            elif self._OPTION_LINE.match(line):
+                if question_lines and not current["options"]:
                     current["question"] = " ".join(question_lines).strip()
-                    question_lines = []
-                current.get("options", []).append(line[2:].strip())
-            elif any(marker in line.lower() for marker in ['correct', 'উত্তর', 'answer', 'সঠিক']):
-                answer_part = line.split(':', 1)[1].strip() if ':' in line else line
-                for char in answer_part.upper():
-                    if char in 'ABCD':
-                        current["correct"] = char
-                        break
-            elif any(marker in line.lower() for marker in ['explanation', 'ব্যাখ্যা', 'व्याख्या']):
-                separator = ':' if ':' in line else '।'
-                current["explanation"] = line.split(separator, 1)[1].strip() if separator in line else ""
-            else:
-                if current and not current.get("options"):
-                    question_lines.append(line)
+                current["options"].append(self._OPTION_LINE.sub("", line).strip())
+            elif self._ANSWER_LINE.match(line):
+                current["correct_raw"] = self._ANSWER_LINE.sub("", line, count=1).strip()
+            elif not current["options"]:
+                question_lines.append(line)  # wrapped question text
+            elif current.get("explanation") is not None:
+                current["explanation"] += " " + line  # wrapped explanation text
 
-        if current and current.get("question"):
-            questions.append(current)
+        finish()
 
-        valid_questions = [
-            q for q in questions
-            if q.get("question") and q.get("options") and len(q["options"]) >= 4 and q.get("correct")
-        ]
-        return valid_questions if valid_questions else self._demo_exam("the topic", 3)
+        valid, rejected = validate_questions(candidates)
+        for position, reasons in rejected:
+            logger.warning("Rejected AI question #%d: %s", position + 1, "; ".join(reasons))
+        return valid
 
     def _demo_exam(self, topic: str, num_questions: int) -> List[Dict[str, Any]]:
         return [
@@ -392,6 +438,8 @@ Explanation: [explanation]
         return topics[:max_topics]
 
     async def generate_quiz_from_text(self, text: str, num_questions: int = 5) -> List[Dict[str, Any]]:
-        prompt = f"Create {num_questions} exam questions from this document:\n\n{text[:3000]}"
-        raw_text = self.generate_response(prompt)
-        return self._parse_exam_questions(raw_text)
+        prompt = (
+            f"Create {num_questions} multiple-choice exam questions from this document.\n\n"
+            f"{self.QUIZ_FORMAT}\n\nDOCUMENT:\n{text[:3000]}"
+        )
+        return await asyncio.to_thread(self._valid_questions, prompt, num_questions, "this document")

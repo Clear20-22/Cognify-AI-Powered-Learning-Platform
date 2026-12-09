@@ -28,6 +28,7 @@ from app.core.config import get_settings
 from app.services.document_service import DocumentService
 from app.services.ai_service import (
     AIService,
+    QuizGenerationError,
     AITimeoutError,
     AIRateLimitError,
     enforce_ai_rate_limit,
@@ -393,6 +394,8 @@ async def process_document(
         )
     except AIQuotaExceededError as e:
         raise quota_exceeded_http(e)
+    except QuizGenerationError as e:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:
