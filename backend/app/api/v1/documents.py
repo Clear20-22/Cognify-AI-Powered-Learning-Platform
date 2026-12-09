@@ -21,6 +21,7 @@ from app.schemas.document import (
     DocumentAskResponse,
 )
 from app.schemas.quiz_attempt import QuizSubmitRequest, QuizAttemptResponse
+from app.core.config import get_settings
 from app.services.document_service import DocumentService
 from app.services.ai_service import (
     AIService,
@@ -45,7 +46,7 @@ async def upload_document(
     """
     Upload a PDF or PPTX document.
     
-    - **file**: PDF or PPTX file (max 50MB)
+    - **file**: PDF or PPTX file (max size: DOCUMENT_MAX_UPLOAD_MB, see /documents/upload-limit)
     - **user_id**: Optional user ID (for unauthenticated uploads)
     
     Returns the uploaded document information.
@@ -128,6 +129,12 @@ async def get_documents(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to retrieve documents: {str(e)}"
         )
+
+
+@router.get("/upload-limit")
+async def get_upload_limit():
+    """Maximum document upload size, so clients never hard-code it."""
+    return {"max_upload_mb": get_settings().DOCUMENT_MAX_UPLOAD_MB}
 
 
 @router.get("/{doc_id}", response_model=DocumentResponse)

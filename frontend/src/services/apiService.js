@@ -700,6 +700,14 @@ class ApiService {
   }
 
   // Document API methods
+  // S3: the upload limit lives in backend config (DOCUMENT_MAX_UPLOAD_MB)
+  async getUploadLimitMb() {
+    const response = await fetch(`${this.baseURL}/api/documents/upload-limit`);
+    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+    const data = await response.json();
+    return data.max_upload_mb;
+  }
+
   async uploadDocument(userId, file) {
     try {
       const formData = new FormData();

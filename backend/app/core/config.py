@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     SIGNIN_FAILED_PER_IP: int = 30
     SIGNUP_PER_IP: int = 50
 
+    # Document uploads: the ONE source of truth for the size limit (backend check,
+    # API docs, and the frontend via GET /api/documents/upload-limit)
+    DOCUMENT_MAX_UPLOAD_MB: int = 50
+
     # AI Service Settings
     GROQ_API_KEY: Optional[str] = None
     GEMINI_API_KEY: Optional[str] = None

@@ -162,6 +162,7 @@ function Documents({ onNavigate }) {
   const [resultData, setResultData] = useState(null);
   const [viewDocument, setViewDocument] = useState(null);
   const [viewPdfModal, setViewPdfModal] = useState(null);
+  const [maxUploadMb, setMaxUploadMb] = useState(50);
   const [askDoc, setAskDoc] = useState(null);
   const [askInput, setAskInput] = useState("");
   const [askMessages, setAskMessages] = useState([]);
@@ -171,6 +172,13 @@ function Documents({ onNavigate }) {
   const [quizSubmitted, setQuizSubmitted] = useState(false);
   const [quizScore, setQuizScore] = useState(null);
   const [processingAction, setProcessingAction] = useState(null);
+
+  useEffect(() => {
+    apiService
+      .getUploadLimitMb()
+      .then(setMaxUploadMb)
+      .catch(() => {}); // keep the default if the backend is unreachable
+  }, []);
 
   useEffect(() => {
     const loadDocuments = async () => {
@@ -217,9 +225,9 @@ function Documents({ onNavigate }) {
         return;
       }
 
-      // Validate file size (50MB)
-      if (file.size > 50 * 1024 * 1024) {
-        alert("File size must be less than 50MB");
+      // Validate file size against the backend-configured limit
+      if (file.size > maxUploadMb * 1024 * 1024) {
+        alert(`File size must be less than ${maxUploadMb}MB`);
         return;
       }
 
@@ -549,7 +557,7 @@ function Documents({ onNavigate }) {
                       Click to upload or drag and drop
                     </p>
                     <p className="text-sm text-gray-500">
-                      PDF or PPTX files up to 50MB
+                      PDF or PPTX files up to {maxUploadMb}MB
                     </p>
                   </div>
                 </label>
