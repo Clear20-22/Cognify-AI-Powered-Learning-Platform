@@ -291,7 +291,7 @@ study those topics with the AI.*
 - [ ] **A8** Institution admin panel: departments, many teachers, CSV bulk student import, institution report — *Later (B2B)* *(6 d)*
 
 ### 🔵 SOJIB — AI, documents, repository health
-- [ ] 🔴 **S1** GitHub branch protection on `main`: PR required, 1 approving review, CI must pass, no force-push — `W30, W31` *(0.5 d)*
+- [x] 🔴 **S1** GitHub branch protection on `main`: PR required, 1 approving review, CI must pass, no force-push — `W30, W31` *(0.5 d)*
 - [ ] 🔴 **S2** Error monitoring (Sentry, backend + frontend) and structured logging — `W24` *(2 d)*
 - [ ] 🔴 **S3** One upload limit for documents from a single config value; fix stale model names in `/health` — `W22, W14` *(0.5 d)*
 - [ ] **S4** Per-user AI usage/cost tracking + free vs Pro daily limits (backend contract for A/Arik) — `W13` *(3 d)*
