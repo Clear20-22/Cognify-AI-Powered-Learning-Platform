@@ -59,6 +59,18 @@ class Settings(BaseSettings):
     SIGNIN_FAILED_PER_IP: int = 30
     SIGNUP_PER_IP: int = 50
 
+    # Email verification and password reset (A1)
+    EMAIL_VERIFICATION_REQUIRED: bool = False
+    EMAIL_VERIFICATION_TOKEN_MINUTES: int = 60
+    PASSWORD_RESET_TOKEN_MINUTES: int = 30
+    FRONTEND_URL: str = "http://localhost:5173"
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
+    SMTP_USE_TLS: bool = True
+
     # AI Service Settings
     GROQ_API_KEY: Optional[str] = None
     GEMINI_API_KEY: Optional[str] = None
