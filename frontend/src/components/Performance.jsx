@@ -3,6 +3,7 @@ import { useAuth, useUserId } from "../hooks/useAuth.jsx";
 import { apiService } from "../services/apiService";
 import Avatar from "./Avatar";
 import Sidebar from "./Sidebar";
+import TopicAccuracy from "./quizzes/TopicAccuracy";
 import {
   ChartBarIcon,
   FireIcon,
@@ -838,6 +839,9 @@ function Performance({ onNavigate }) {
                   </div>
                 </div>
               </div>
+
+              {/* Topic-wise accuracy and weak areas (FR-ANL-03/04) */}
+              <TopicAccuracy />
 
               {/* Achievements */}
               <div className="bg-white rounded-xl p-6 shadow-md border border-gray-100">

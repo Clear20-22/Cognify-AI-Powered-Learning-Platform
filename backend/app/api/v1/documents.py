@@ -3,26 +3,39 @@ Document API Endpoints
 """
 
 from typing import Optional, Dict, Any
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, status, Query
+from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, status, Query, Request
 from fastapi.responses import FileResponse, Response
 import logging
 import os
 import uuid
 from datetime import datetime
 
-from app.api.deps import get_document_service, get_ai_service, get_current_user
+from app.api.deps import (
+    get_document_service, get_ai_service, get_current_user, get_usage_service, get_data_store,
+)
+from app.api.v1.usage import quota_exceeded_http
+from app.services.usage_service import AIQuotaExceededError, UsageService
 from app.schemas.document import (
     DocumentUploadResponse,
     DocumentResponse,
     DocumentListResponse,
     DocumentProcessRequest,
-    DocumentProcessResponse
+    DocumentProcessResponse,
+    DocumentAskRequest,
+    DocumentAskResponse,
+    Citation,
 )
 from app.schemas.quiz_attempt import QuizSubmitRequest, QuizAttemptResponse
+from app.core.config import get_settings
 from app.services.document_service import DocumentService
-from app.services.ai_service import AIService
+from app.services.ai_service import (
+    AIService,
+    QuizGenerationError,
+    AITimeoutError,
+    AIRateLimitError,
+    enforce_ai_rate_limit,
+)
 from app.models.quiz_attempt import QuizAttempt
-from app.database import Database
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/documents")
@@ -38,7 +51,7 @@ async def upload_document(
     """
     Upload a PDF or PPTX document.
     
-    - **file**: PDF or PPTX file (max 50MB)
+    - **file**: PDF or PPTX file (max size: DOCUMENT_MAX_UPLOAD_MB, see /documents/upload-limit)
     - **user_id**: Optional user ID (for unauthenticated uploads)
     
     Returns the uploaded document information.
@@ -121,6 +134,12 @@ async def get_documents(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to retrieve documents: {str(e)}"
         )
+
+
+@router.get("/upload-limit")
+async def get_upload_limit():
+    """Maximum document upload size, so clients never hard-code it."""
+    return {"max_upload_mb": get_settings().DOCUMENT_MAX_UPLOAD_MB}
 
 
 @router.get("/{doc_id}", response_model=DocumentResponse)
@@ -302,13 +321,14 @@ async def process_document(
     user_id: Optional[str] = Query(None),
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
     doc_service: DocumentService = Depends(get_document_service),
-    ai_service: AIService = Depends(get_ai_service)
+    ai_service: AIService = Depends(get_ai_service),
+    usage_service: UsageService = Depends(get_usage_service),
 ):
     """
     Process a document with AI.
     
     - **doc_id**: Document ID
-    - **action**: Action to perform (generate_notes, generate_quiz, summarize)
+    - **action**: Action to perform (generate_notes, generate_quiz, summarize, important_topics)
     - **user_id**: Optional user ID (for unauthenticated requests)
     """
     # Use authenticated user ID if available, otherwise use provided user_id
@@ -334,6 +354,8 @@ async def process_document(
         if not chunks:
             raise HTTPException(status_code=400, detail="No text extracted from document")
         
+        await usage_service.enforce(effective_user_id)
+
         # Process based on action
         result = {}
         if request.action == "generate_notes":
@@ -353,8 +375,17 @@ async def process_document(
             summary = await ai_service.generate_summary(text)
             result = {"summary": summary}
             
+        elif request.action == "important_topics":
+            text = "\n\n".join(chunks[:3])
+            topics = await ai_service.generate_important_topics(text)
+            result = {"topics": topics}
+
         else:
             raise HTTPException(status_code=400, detail=f"Unknown action: {request.action}")
+
+        await usage_service.record(
+            effective_user_id, f"document_{request.action}", "\n\n".join(chunks[:3]), str(result)
+        )
         
         return DocumentProcessResponse(
             success=True,
@@ -362,6 +393,10 @@ async def process_document(
             result=result,
             message="Document processed successfully"
         )
+    except AIQuotaExceededError as e:
+        raise quota_exceeded_http(e)
+    except QuizGenerationError as e:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:
@@ -372,13 +407,87 @@ async def process_document(
         )
 
 
+@router.post("/{doc_id}/ask", response_model=DocumentAskResponse)
+async def ask_document(
+    doc_id: str,
+    request: DocumentAskRequest,
+    http_request: Request,
+    user_id: Optional[str] = Query(None),
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
+    doc_service: DocumentService = Depends(get_document_service),
+    ai_service: AIService = Depends(get_ai_service),
+    usage_service: UsageService = Depends(get_usage_service),
+):
+    """
+    Ask a question about a document; the answer is grounded in its text (FR-DOC-07).
+
+    - **doc_id**: Document ID
+    - **question**: The student's question
+    """
+    effective_user_id = current_user["id"] if current_user else user_id
+    if not effective_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="User ID required (either via authentication or query parameter)"
+        )
+    question = request.question.strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Question cannot be empty")
+
+    try:
+        document = await doc_service.get_document(doc_id, effective_user_id)
+        if not document:
+            raise HTTPException(status_code=404, detail="Document not found")
+        if document.processing_status != "completed":
+            raise HTTPException(status_code=400, detail="Document is not ready for questions")
+
+        passages = await doc_service.get_document_passages(doc_id, effective_user_id)
+        if not passages:
+            raise HTTPException(status_code=400, detail="No text extracted from document")
+
+        enforce_ai_rate_limit(f"ai_user:{effective_user_id}")
+        await usage_service.enforce(effective_user_id)
+        answer, grounded, found = await ai_service.answer_document_question(question, passages)
+        await usage_service.record(effective_user_id, "document_ask", question, answer)
+        unit = "slide" if document.file_type == "pptx" else "page"
+        citations = [
+            Citation(
+                document_id=doc_id, document=document.filename, page=c["page"],
+                unit=unit, excerpt=c["excerpt"],
+            )
+            for c in found
+        ]
+        return DocumentAskResponse(
+            success=True, answer=answer, grounded=grounded, citations=citations
+        )
+    except AIQuotaExceededError as e:
+        raise quota_exceeded_http(e)
+    except AIRateLimitError as e:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(e),
+            headers={"Retry-After": str(e.retry_after)},
+        )
+    except AITimeoutError as e:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Ask document error: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to answer question: {str(e)}"
+        )
+
+
 @router.post("/{doc_id}/quiz/submit", response_model=QuizAttemptResponse)
 async def submit_quiz(
     doc_id: str,
     request: QuizSubmitRequest,
     user_id: Optional[str] = Query(None),
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
-    doc_service: DocumentService = Depends(get_document_service)
+    doc_service: DocumentService = Depends(get_document_service),
+    data_store=Depends(get_data_store),
 ):
     """
     Submit quiz answers and save the attempt.
@@ -435,9 +544,8 @@ async def submit_quiz(
             created_at=datetime.now()
         )
         
-        # Save to database
-        db = Database.get_db()
-        await db.quiz_attempts.insert_one(quiz_attempt.model_dump())
+        # Save to the data store (works with MongoDB and the in-memory store)
+        await data_store.add_document_quiz_attempt(quiz_attempt.model_dump())
         
         logger.info(f"Quiz attempt saved: {attempt_id}")
         
@@ -457,7 +565,8 @@ async def get_latest_quiz_attempt(
     doc_id: str,
     user_id: Optional[str] = Query(None),
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
-    doc_service: DocumentService = Depends(get_document_service)
+    doc_service: DocumentService = Depends(get_document_service),
+    data_store=Depends(get_data_store),
 ):
     """
     Get the latest quiz attempt for a document.
@@ -481,11 +590,7 @@ async def get_latest_quiz_attempt(
             raise HTTPException(status_code=404, detail="Document not found")
         
         # Get latest attempt
-        db = Database.get_db()
-        attempt_data = await db.quiz_attempts.find_one(
-            {"document_id": doc_id, "user_id": effective_user_id},
-            sort=[("created_at", -1)]
-        )
+        attempt_data = await data_store.get_latest_document_quiz_attempt(doc_id, effective_user_id)
         
         if not attempt_data:
             logger.info(f"No quiz attempt found for doc: {doc_id}, user: {effective_user_id}")
