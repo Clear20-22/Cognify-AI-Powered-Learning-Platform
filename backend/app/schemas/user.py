@@ -61,6 +61,7 @@ class UserResponse(BaseModel):
     teacher_request: Optional[str] = Field(None, description="'pending' or 'declined' teacher request (A4)")
     preferences: Dict[str, Any] = Field(default_factory=dict, description="User preferences")
     learning_stats: Dict[str, Any] = Field(default_factory=dict, description="Learning statistics")
+    department: str = Field(default="", description="Institution department")
 
     class Config:
         json_schema_extra = {
@@ -94,6 +95,7 @@ class UserSummary(BaseModel):
     is_active: bool = Field(default=True, description="Account active status")
     created_at: Optional[str] = Field(None, description="Account creation timestamp")
     teacher_request: Optional[str] = Field(None, description="'pending' or 'declined' teacher request (A4)")
+    department: str = Field(default="", description="Institution department")
 
 
 class UserListResponse(BaseModel):
@@ -101,6 +103,14 @@ class UserListResponse(BaseModel):
 
     users: List[UserSummary] = Field(..., description="Users")
     total: int = Field(..., description="Number of users returned")
+
+
+class InstitutionDepartmentRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+
+
+class InstitutionUserDepartmentRequest(BaseModel):
+    department: str = Field(default="", max_length=100)
 
 
 class UserStatusUpdate(BaseModel):
