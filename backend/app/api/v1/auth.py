@@ -71,7 +71,7 @@ def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
         value=refresh_token,
         httponly=True,
         secure=settings.REFRESH_COOKIE_SECURE,
-        samesite="lax",
+        samesite=settings.REFRESH_COOKIE_SAMESITE,
         max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
         path="/api/auth",
     )
@@ -83,7 +83,7 @@ def _clear_refresh_cookie(response: Response) -> None:
         key=settings.REFRESH_COOKIE_NAME,
         path="/api/auth",
         secure=settings.REFRESH_COOKIE_SECURE,
-        samesite="lax",
+        samesite=settings.REFRESH_COOKIE_SAMESITE,
     )
 
 
@@ -208,8 +208,16 @@ async def refresh_session(
 
 
 @router.post("/logout")
-async def logout(response: Response):
-    """Clear the current refresh cookie."""
+async def logout(
+    request: Request,
+    response: Response,
+    user_service: UserService = Depends(get_user_service),
+):
+    """Clear and revoke the current refresh cookie."""
+    settings = get_settings()
+    refresh_token = request.cookies.get(settings.REFRESH_COOKIE_NAME)
+    if refresh_token:
+        await user_service.revoke_refresh_token(refresh_token)
     _clear_refresh_cookie(response)
     return {"message": "Signed out"}
 

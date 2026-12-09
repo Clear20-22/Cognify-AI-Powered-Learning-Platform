@@ -235,9 +235,8 @@ export function AuthProvider({ children }) {
       localStorage.removeItem("user");
       localStorage.removeItem("access_token");
       return { error: null };
-    } catch (error) {
-      console.error("Error in signOut:", error);
-      return { error };
+    } catch {
+      return { error: { message: "Network error. Please try again." } };
     }
   };
 
@@ -256,7 +255,7 @@ export function AuthProvider({ children }) {
         return { error: { message: getErrorMessage(data, "Could not log out everywhere") } };
       }
       return { error: null };
-    } catch (error) {
+    } catch {
       return { error: { message: "Network error. Please try again." } };
     }
   };

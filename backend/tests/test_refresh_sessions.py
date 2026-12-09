@@ -69,3 +69,27 @@ def test_logout_everywhere_invalidates_existing_access(test_client):
     assert test_client.get("/api/auth/me", headers=headers).status_code == 401
     refresh = test_client.post("/api/auth/refresh")
     assert refresh.status_code == 401
+
+
+def test_signin_supports_multiple_refresh_sessions(test_client):
+    signup(test_client, "multi@test.com")
+    first = signin(test_client, "multi@test.com")
+    assert first.status_code == 200
+    second = signin(test_client, "multi@test.com")
+    assert second.status_code == 200
+
+    first_refresh = first.cookies.get(get_settings().REFRESH_COOKIE_NAME)
+    second_refresh = second.cookies.get(get_settings().REFRESH_COOKIE_NAME)
+    assert first_refresh
+    assert second_refresh
+    assert first_refresh != second_refresh
+
+
+def test_logout_revokes_current_refresh_cookie(test_client):
+    signup(test_client, "logout@test.com")
+    response = signin(test_client, "logout@test.com")
+    assert response.status_code == 200
+
+    logout = test_client.post("/api/auth/logout")
+    assert logout.status_code == 200
+    assert test_client.post("/api/auth/refresh").status_code == 401

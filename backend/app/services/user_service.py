@@ -30,6 +30,7 @@ PRIVATE_USER_FIELDS = [
     "locked_until",
     "refresh_token_hash",
     "refresh_token_expires_at",
+    "refresh_sessions",
     "token_version",
 ]
 
@@ -119,10 +120,23 @@ class UserService:
         """Create one opaque refresh token and store only its hash."""
         token = create_url_token()
         expires = datetime.now() + timedelta(days=get_settings().REFRESH_TOKEN_EXPIRE_DAYS)
+        user = await self.data_store.get_user(user_id) or {}
+        sessions = list(user.get("refresh_sessions") or [])
+        sessions = [
+            session for session in sessions
+            if _parse_time(session.get("expires_at")) and _parse_time(session.get("expires_at")) > datetime.now()
+        ]
+        sessions.append({
+            "hash": hash_url_token(token),
+            "expires_at": expires.isoformat(),
+            "grace_hash": None,
+            "grace_expires_at": None,
+        })
         await self.data_store.update_user(
             user_id,
             {
-                "refresh_token_hash": hash_url_token(token),
+                "refresh_sessions": sessions[-20:],
+                "refresh_token_hash": sessions[-1]["hash"],
                 "refresh_token_expires_at": expires.isoformat(),
             },
         )
@@ -133,18 +147,50 @@ class UserService:
         token_hash = hash_url_token(refresh_token)
         now = datetime.now()
         for user in await self.data_store.list_users(limit=10000):
-            stored_hash = user.get("refresh_token_hash")
-            if not stored_hash or not hmac.compare_digest(stored_hash, token_hash):
+            sessions = list(user.get("refresh_sessions") or [])
+            if not sessions and user.get("refresh_token_hash"):
+                sessions = [{
+                    "hash": user["refresh_token_hash"],
+                    "expires_at": user.get("refresh_token_expires_at"),
+                    "grace_hash": None,
+                    "grace_expires_at": None,
+                }]
+
+            matched_index = None
+            for index, session in enumerate(sessions):
+                expires = _parse_time(session.get("expires_at"))
+                grace_expires = _parse_time(session.get("grace_expires_at"))
+                hashes = [session.get("hash")]
+                if grace_expires and grace_expires > now:
+                    hashes.append(session.get("grace_hash"))
+                if any(value and hmac.compare_digest(value, token_hash) for value in hashes):
+                    if expires and expires > now:
+                        matched_index = index
+                        break
+            if matched_index is None:
                 continue
-            expires = _parse_time(user.get("refresh_token_expires_at"))
-            if expires is None or expires <= now:
-                return None
             if not user.get("is_active", True):
                 return None
 
             user_id = str(user.get("id") or user.get("_id"))
             role = get_user_role(user)
-            refresh_token = await self.issue_refresh_token(user_id)
+            new_token = create_url_token()
+            new_expires = now + timedelta(days=get_settings().REFRESH_TOKEN_EXPIRE_DAYS)
+            old_hash = sessions[matched_index].get("hash")
+            sessions[matched_index] = {
+                "hash": hash_url_token(new_token),
+                "expires_at": new_expires.isoformat(),
+                "grace_hash": old_hash,
+                "grace_expires_at": (now + timedelta(seconds=60)).isoformat(),
+            }
+            await self.data_store.update_user(
+                user_id,
+                {
+                    "refresh_sessions": sessions[-20:],
+                    "refresh_token_hash": sessions[matched_index]["hash"],
+                    "refresh_token_expires_at": new_expires.isoformat(),
+                },
+            )
             access_token = self._build_token(
                 user_id,
                 user["email"],
@@ -155,10 +201,35 @@ class UserService:
                 "success": True,
                 "user": self._safe(user),
                 "access_token": access_token,
-                "refresh_token": refresh_token,
+                "refresh_token": new_token,
                 "token_type": "bearer",
             }
         return None
+
+    async def revoke_refresh_token(self, refresh_token: str) -> bool:
+        """Remove one refresh token/session (A5)."""
+        token_hash = hash_url_token(refresh_token)
+        for user in await self.data_store.list_users(limit=10000):
+            sessions = list(user.get("refresh_sessions") or [])
+            filtered = []
+            removed = False
+            for session in sessions:
+                if hmac.compare_digest(session.get("hash") or "", token_hash):
+                    removed = True
+                    continue
+                filtered.append(session)
+            if removed:
+                user_id = str(user.get("id") or user.get("_id"))
+                await self.data_store.update_user(
+                    user_id,
+                    {
+                        "refresh_sessions": filtered,
+                        "refresh_token_hash": filtered[-1]["hash"] if filtered else None,
+                        "refresh_token_expires_at": filtered[-1]["expires_at"] if filtered else None,
+                    },
+                )
+                return True
+        return False
 
     async def logout_everywhere(self, user_id: str) -> bool:
         """Invalidate every session by clearing refresh state and advancing token version."""
@@ -170,6 +241,7 @@ class UserService:
             {
                 "refresh_token_hash": None,
                 "refresh_token_expires_at": None,
+                "refresh_sessions": [],
                 "token_version": int(user.get("token_version", 0)) + 1,
             },
         )
