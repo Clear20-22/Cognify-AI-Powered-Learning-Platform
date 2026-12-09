@@ -175,6 +175,37 @@ class IDataStore(ABC):
     @abstractmethod
     async def get_ai_usage(self, user_id: str, day: str) -> Dict[str, Any]: ...
 
+    # Teacher quiz methods (MIM — FR-QZ)
+    @abstractmethod
+    async def add_quiz(self, quiz_id: str, data: Dict[str, Any]) -> Dict[str, Any]: ...
+
+    @abstractmethod
+    async def get_quiz(self, quiz_id: str) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def list_quizzes(self, filters: Dict[str, Any], limit: int = 500) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def update_quiz(self, quiz_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def delete_quiz(self, quiz_id: str) -> bool: ...
+
+    @abstractmethod
+    async def add_quiz_attempt(self, attempt_id: str, data: Dict[str, Any]) -> Dict[str, Any]: ...
+
+    @abstractmethod
+    async def get_quiz_attempt(self, attempt_id: str) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def list_quiz_attempts(self, filters: Dict[str, Any], limit: int = 5000) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def update_quiz_attempt(self, attempt_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def delete_quiz_attempts(self, filters: Dict[str, Any]) -> int: ...
+
 
 class BaseRepository:
     """Base repository for data access operations"""
@@ -423,3 +454,36 @@ class MongoDataStore(BaseRepository, IDataStore):
     async def get_ai_usage(self, user_id: str, day: str) -> Dict[str, Any]:
         doc = await self.db.ai_usage.find_one({"_id": f"{user_id}:{day}"})
         return dict(doc) if doc else {}
+
+    # Teacher quiz methods (MIM — FR-QZ). "course_quiz_attempts" is separate from the
+    # document "quiz_attempts" collection used by documents.py.
+    async def add_quiz(self, quiz_id: str, data: Dict) -> Dict:
+        return await self.create("course_quizzes", quiz_id, data)
+
+    async def get_quiz(self, quiz_id: str) -> Optional[Dict]:
+        return await self.get_by_id("course_quizzes", quiz_id)
+
+    async def list_quizzes(self, filters: Dict, limit: int = 500) -> List[Dict]:
+        return await self.list("course_quizzes", filters, limit)
+
+    async def update_quiz(self, quiz_id: str, updates: Dict) -> Optional[Dict]:
+        return await self.update("course_quizzes", quiz_id, updates)
+
+    async def delete_quiz(self, quiz_id: str) -> bool:
+        return await self.delete("course_quizzes", quiz_id)
+
+    async def add_quiz_attempt(self, attempt_id: str, data: Dict) -> Dict:
+        return await self.create("course_quiz_attempts", attempt_id, data)
+
+    async def get_quiz_attempt(self, attempt_id: str) -> Optional[Dict]:
+        return await self.get_by_id("course_quiz_attempts", attempt_id)
+
+    async def list_quiz_attempts(self, filters: Dict, limit: int = 5000) -> List[Dict]:
+        return await self.list("course_quiz_attempts", filters, limit)
+
+    async def update_quiz_attempt(self, attempt_id: str, updates: Dict) -> Optional[Dict]:
+        return await self.update("course_quiz_attempts", attempt_id, updates)
+
+    async def delete_quiz_attempts(self, filters: Dict) -> int:
+        result = await self.db["course_quiz_attempts"].delete_many(filters)
+        return result.deleted_count
