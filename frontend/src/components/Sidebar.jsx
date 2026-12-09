@@ -13,6 +13,7 @@ import {
   ShieldCheckIcon,
   PresentationChartBarIcon,
   ArrowRightStartOnRectangleIcon,
+  ClipboardDocumentCheckIcon,
 } from "@heroicons/react/24/outline";
 import { useAuth } from "../hooks/useAuth.jsx";
 import Avatar from "./Avatar";
@@ -51,6 +52,7 @@ function Sidebar({
   // Account pages, shown by role (FR-AUTH-07). Demo sessions have no account.
   if (!isDemo) {
     mainItems.push({ id: "classrooms", icon: BuildingLibraryIcon, label: "Classrooms" });
+    mainItems.push({ id: "quizzes", icon: ClipboardDocumentCheckIcon, label: "Quizzes" });
   }
   groups.push(mainItems);
 
