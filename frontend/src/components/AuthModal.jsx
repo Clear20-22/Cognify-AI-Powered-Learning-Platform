@@ -24,6 +24,7 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
     password: "",
     confirmPassword: "",
     role: "student",
+    consent: false,
   });
 
   const { signUp, signIn } = useAuth();
@@ -38,6 +39,10 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
 
   const validateForm = () => {
     if (mode === "signup") {
+      if (!formData.consent) {
+        setError("Please accept the Privacy Policy and Terms of Service");
+        return false;
+      }
       if (!formData.fullName.trim()) {
         setError("Please enter your full name");
         return false;
@@ -89,7 +94,8 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
           formData.email,
           formData.password,
           formData.fullName,
-          formData.role
+          formData.role,
+          formData.consent
         );
 
         if (result.error) {
@@ -451,6 +457,31 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
                       </button>
                     </div>
                   </div>
+                )}
+
+                {mode === "signup" && (
+                  <label className="flex items-start gap-3 text-sm text-gray-600">
+                    <input
+                      type="checkbox"
+                      name="consent"
+                      checked={formData.consent}
+                      onChange={(e) =>
+                        setFormData({ ...formData, consent: e.target.checked })
+                      }
+                      className="mt-1 h-4 w-4 rounded border-gray-300 text-red-600 focus:ring-red-500"
+                    />
+                    <span>
+                      I accept the{" "}
+                      <a href="/privacy-policy" className="text-red-600 hover:underline" target="_blank" rel="noreferrer">
+                        Privacy Policy
+                      </a>{" "}
+                      and{" "}
+                      <a href="/terms" className="text-red-600 hover:underline" target="_blank" rel="noreferrer">
+                        Terms of Service
+                      </a>
+                      .
+                    </span>
+                  </label>
                 )}
 
                 <button

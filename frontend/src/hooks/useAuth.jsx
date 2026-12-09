@@ -76,14 +76,14 @@ export function AuthProvider({ children }) {
   }, []);
 
   // Sign up with email, password, and role ("student" or "teacher")
-  const signUp = async (email, password, fullName, role = "student") => {
+  const signUp = async (email, password, fullName, role = "student", consent = false) => {
     try {
       const response = await fetch(`${API_URL}/api/auth/signup`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ email, password, fullName, role }),
+        body: JSON.stringify({ email, password, fullName, role, consent }),
       });
 
       const data = await response.json();
@@ -237,6 +237,50 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const exportAccount = async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/export`, {
+        headers: getAuthHeader(),
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        return { error: { message: getErrorMessage(data, "Could not export account") } };
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "cognify-account-export.json";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      return { error: null };
+    } catch (error) {
+      return { error: { message: "Network error. Please try again." } };
+    }
+  };
+
+  const deleteAccount = async (password) => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/delete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeader() },
+        body: JSON.stringify({ password }),
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        return { error: { message: getErrorMessage(data, "Could not delete account") } };
+      }
+      setUser(null);
+      localStorage.removeItem("user");
+      localStorage.removeItem("access_token");
+      return { error: null };
+    } catch (error) {
+      return { error: { message: "Network error. Please try again." } };
+    }
+  };
+
   // Sign in anonymously for demo mode
   const signInAnonymously = async () => {
     try {
@@ -280,6 +324,8 @@ export function AuthProvider({ children }) {
     getAuthHeader,
     updateProfile,
     changePassword,
+    exportAccount,
+    deleteAccount,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

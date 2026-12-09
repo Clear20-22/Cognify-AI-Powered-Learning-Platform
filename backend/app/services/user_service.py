@@ -73,12 +73,66 @@ class UserService:
         safe_user["role"] = get_user_role(user).value
         return safe_user
 
+    async def delete_account(self, user_id: str, password: str) -> bool:
+        """Deactivate and scrub the authenticated user's account (A6)."""
+        user = await self.data_store.get_user(user_id)
+        if not user:
+            return False
+        hashed_password = user.get("hashed_password") or user.get("password", "")
+        if not verify_password(password, hashed_password):
+            raise ValueError("Password is incorrect")
+
+        await self.data_store.update_user(
+            user_id,
+            {
+                "is_active": False,
+                "deleted_at": datetime.now().isoformat(),
+                "full_name": "Deleted User",
+                "email": f"deleted-{generate_uuid()}@deleted.invalid",
+                "hashed_password": hash_password(generate_uuid()),
+                "refresh_token_hash": None,
+                "refresh_token_expires_at": None,
+                "token_version": int(user.get("token_version", 0)) + 1,
+            },
+        )
+        return True
+
+    async def export_account(self, user_id: str) -> Dict[str, Any]:
+        """Export account-owned data in one portable JSON structure (A6)."""
+        user = await self.data_store.get_user(user_id)
+        if not user:
+            raise ValueError("User not found")
+
+        safe_user = self._safe(user)
+        notes = await self.data_store.get_user_notes(user_id, limit=1000)
+        chats = await self.data_store.get_user_chats(user_id)
+        exams = await self.data_store.get_user_exams(user_id)
+
+        return {
+            "exported_at": datetime.now().isoformat(),
+            "profile": {
+                "id": safe_user.get("id") or safe_user.get("_id"),
+                "email": safe_user.get("email"),
+                "full_name": safe_user.get("full_name"),
+                "role": safe_user.get("role"),
+                "created_at": safe_user.get("created_at"),
+                "consent": safe_user.get("consent"),
+                "consent_version": safe_user.get("consent_version"),
+                "consent_accepted_at": safe_user.get("consent_accepted_at"),
+            },
+            "notes": [sanitize_dict(note) for note in notes],
+            "chats": [sanitize_dict(chat) for chat in chats],
+            "exams": [sanitize_dict(exam) for exam in exams],
+        }
+
     async def create_user(
         self,
         email: str,
         password: str,
         full_name: str,
-        role: UserRole = UserRole.STUDENT
+        role: UserRole = UserRole.STUDENT,
+        consent: bool = True,
+        consent_version: str = "2026-12-09",
     ) -> Dict[str, Any]:
         """
         Create a new user with email and password.
@@ -97,6 +151,8 @@ class UserService:
             existing_user = await self.data_store.get_user_by_email(email)
             if existing_user:
                 raise ValueError("Email already registered")
+            if not consent:
+                raise ValueError("You must accept the Privacy Policy and Terms of Service")
 
             if email.lower() in _admin_emails():
                 role = UserRole.ADMIN
@@ -113,6 +169,9 @@ class UserService:
                 "role": UserRole(role).value,
                 "created_at": datetime.now().isoformat(),
                 "is_active": True,
+                "consent": True,
+                "consent_version": consent_version,
+                "consent_accepted_at": datetime.now().isoformat(),
                 "preferences": {},
                 "learning_stats": {}
             }

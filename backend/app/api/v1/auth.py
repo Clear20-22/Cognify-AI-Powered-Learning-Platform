@@ -5,6 +5,7 @@ Authentication Routes - Sign up, sign in, and own-account endpoints
 from datetime import datetime
 from typing import Any, Optional
 from fastapi import APIRouter, HTTPException, status, Depends, Request
+from fastapi.responses import JSONResponse
 import logging
 from app.schemas.auth import (
     SignUpRequest,
@@ -13,6 +14,7 @@ from app.schemas.auth import (
     CurrentUserResponse,
     ProfileUpdateRequest,
     ChangePasswordRequest,
+    DeleteAccountRequest,
 )
 from app.services.user_service import UserService, AccountLockedError, AccountDisabledError
 from app.api.deps import get_user_service, get_current_active_user
@@ -94,7 +96,9 @@ async def sign_up(
             email=request.email,
             password=request.password,
             full_name=request.fullName,
-            role=request.role
+            role=request.role,
+            consent=request.consent,
+            consent_version=request.consent_version,
         )
         return _token_response(result)
 
@@ -207,3 +211,34 @@ async def change_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
+
+
+@router.get("/export")
+async def export_account(
+    current_user: dict = Depends(get_current_active_user),
+    user_service: UserService = Depends(get_user_service),
+):
+    """Download a portable JSON export of the account owner's data (A6)."""
+    user_id = str(current_user.get("id") or current_user.get("_id"))
+    try:
+        export = await user_service.export_account(user_id)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    return JSONResponse(
+        content=export,
+        headers={"Content-Disposition": 'attachment; filename="cognify-account-export.json"'},
+    )
+
+
+@router.post("/delete", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_account(
+    request: DeleteAccountRequest,
+    current_user: dict = Depends(get_current_active_user),
+    user_service: UserService = Depends(get_user_service),
+):
+    """Deactivate and scrub the current account after password confirmation (A6)."""
+    user_id = str(current_user.get("id") or current_user.get("_id"))
+    try:
+        await user_service.delete_account(user_id, request.password)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))

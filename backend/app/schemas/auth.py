@@ -15,6 +15,8 @@ class SignUpRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128, description="User password (min 8 chars, upper + lower + digit)")
     fullName: str = Field(..., min_length=1, max_length=100, description="User full name")
     role: UserRole = Field(default=UserRole.STUDENT, description="Account role: student or teacher")
+    consent: bool = Field(default=True, description="Accepted Privacy Policy and Terms of Service")
+    consent_version: str = Field(default="2026-12-09", max_length=32)
 
     @field_validator("password")
     @classmethod
@@ -34,6 +36,13 @@ class SignUpRequest(BaseModel):
     def check_role(cls, value: UserRole) -> UserRole:
         if value not in SELF_REGISTER_ROLES:
             raise ValueError("Role must be 'student' or 'teacher'")
+        return value
+
+    @field_validator("consent")
+    @classmethod
+    def check_consent(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("You must accept the Privacy Policy and Terms of Service")
         return value
 
     model_config = ConfigDict(
@@ -126,3 +135,7 @@ class ChangePasswordRequest(BaseModel):
     @classmethod
     def check_new_password(cls, value: str) -> str:
         return validate_password_strength(value)
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str = Field(..., max_length=128)

@@ -31,7 +31,7 @@ function StatusMessage({ status }) {
 }
 
 function ProfileSettings({ onNavigate }) {
-  const { user, role, isDemo, updateProfile, changePassword } = useAuth();
+  const { user, role, isDemo, updateProfile, changePassword, exportAccount, deleteAccount } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const [fullName, setFullName] = useState(user?.name || "");
@@ -46,6 +46,8 @@ function ProfileSettings({ onNavigate }) {
   const [showPasswords, setShowPasswords] = useState(false);
   const [passwordStatus, setPasswordStatus] = useState(null);
   const [savingPassword, setSavingPassword] = useState(false);
+  const [dataStatus, setDataStatus] = useState(null);
+  const [deletePassword, setDeletePassword] = useState("");
 
   // Demo sessions have no account to edit
   if (isDemo) {
@@ -119,6 +121,31 @@ function ProfileSettings({ onNavigate }) {
         type: "success",
         text: "Password changed. Use the new password next time you sign in.",
       });
+    }
+  };
+
+  const handleExport = async () => {
+    setDataStatus(null);
+    const { error } = await exportAccount();
+    setDataStatus(
+      error
+        ? { type: "error", text: error.message }
+        : { type: "success", text: "Your account export has been downloaded." }
+    );
+  };
+
+  const handleDelete = async (e) => {
+    e.preventDefault();
+    if (!deletePassword) {
+      setDataStatus({ type: "error", text: "Enter your password to delete your account." });
+      return;
+    }
+    if (!window.confirm("Delete this account permanently? This cannot be undone.")) return;
+    const { error } = await deleteAccount(deletePassword);
+    if (error) {
+      setDataStatus({ type: "error", text: error.message });
+    } else if (onNavigate) {
+      onNavigate("landing");
     }
   };
 
@@ -290,6 +317,38 @@ function ProfileSettings({ onNavigate }) {
                 {savingPassword ? "Changing..." : "Change password"}
               </button>
             </form>
+          </section>
+
+          <section className="bg-white rounded-2xl border border-gray-200 p-6 mt-6">
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">Your data</h3>
+            <p className="text-sm text-gray-600 mb-4">
+              Download a JSON copy of your profile, notes, chats, and exams.
+            </p>
+            <button type="button" onClick={handleExport} className={buttonClass}>
+              Export my data
+            </button>
+            <StatusMessage status={dataStatus} />
+
+            <div className="mt-8 pt-6 border-t border-red-200">
+              <h4 className="font-semibold text-red-700 mb-2">Delete account</h4>
+              <p className="text-sm text-gray-600 mb-4">
+                Confirm with your password. The account will be deactivated and personal profile details removed.
+              </p>
+              <form onSubmit={handleDelete} className="flex flex-col sm:flex-row gap-3">
+                <input
+                  type="password"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  placeholder="Current password"
+                  className={inputClass}
+                  maxLength={128}
+                  autoComplete="current-password"
+                />
+                <button type="submit" className="px-6 py-3 border border-red-600 text-red-700 rounded-xl font-semibold hover:bg-red-50">
+                  Delete account
+                </button>
+              </form>
+            </div>
           </section>
         </div>
       </div>
