@@ -38,6 +38,64 @@ except ImportError:
     print("Warning: OCR not available. Install with: pip install pdf2image pytesseract pillow")
 
 
+_ocr_languages_cache: Optional[str] = None
+
+
+def get_ocr_languages() -> Optional[str]:
+    """
+    Tesseract language string to OCR with (e.g. "eng+ben"), or None if OCR cannot run.
+
+    Takes OCR_LANGUAGES from settings and keeps only the languages Tesseract has
+    installed, so a missing Bangla pack degrades to English instead of failing.
+    """
+    global _ocr_languages_cache
+    if not OCR_AVAILABLE:
+        return None
+    if _ocr_languages_cache is None:
+        from app.core.config import get_settings
+        wanted = [l for l in get_settings().OCR_LANGUAGES.split("+") if l]
+        try:
+            installed = set(pytesseract.get_languages(config=""))
+        except Exception as e:  # tesseract binary missing
+            print(f"OCR disabled: Tesseract not usable ({e})")
+            _ocr_languages_cache = ""
+            return None
+        usable = [l for l in wanted if l in installed]
+        missing = [l for l in wanted if l not in installed]
+        if missing:
+            print(f"Warning: Tesseract language data missing for: {', '.join(missing)}")
+        _ocr_languages_cache = "+".join(usable)
+    return _ocr_languages_cache or None
+
+
+def _ocr_page_budget() -> int:
+    from app.core.config import get_settings
+    return get_settings().OCR_MAX_PAGES
+
+
+def get_ocr_status() -> dict:
+    """OCR availability for diagnostics (/health)."""
+    languages = get_ocr_languages()
+    return {"available": languages is not None, "languages": languages.split("+") if languages else []}
+
+
+def ocr_pdf_page(pdf_path: str, page_num: int) -> str:
+    """OCR one PDF page (1-based). Returns "" when OCR is unavailable or finds nothing."""
+    languages = get_ocr_languages()
+    if not languages:
+        return ""
+    from app.core.config import get_settings
+    settings = get_settings()
+    images = convert_from_path(
+        pdf_path, first_page=page_num, last_page=page_num, dpi=settings.OCR_DPI
+    )
+    if not images:
+        return ""
+    return pytesseract.image_to_string(
+        images[0], lang=languages, timeout=settings.OCR_PAGE_TIMEOUT_SECONDS
+    ) or ""
+
+
 def clean_text(text: str) -> str:
     """
     Clean extracted text while maximizing content preservation and structure.
@@ -312,6 +370,7 @@ def extract_text_from_pdf(pdf_path: str, output_path: Optional[str] = None, purn
     extracted_text_parts = []
     total_pages = 0
     blank_pages = 0
+    ocr_pages_done = 0
     
     try:
         # Open PDF with pdfplumber for better text extraction
@@ -383,19 +442,22 @@ def extract_text_from_pdf(pdf_path: str, output_path: Optional[str] = None, purn
                     except Exception as e:
                         print(f"PyPDF2 extraction failed for page {page_num}: {e}")
                 
-                # Method 5: OCR as last resort for scanned PDFs or images
-                if (not page_text or len(page_text.strip()) < 10) and OCR_AVAILABLE:
-                    try:
-                        print(f"Page {page_num}: Attempting OCR (scanned content detected)")
-                        # Convert page to image and apply OCR
-                        images = convert_from_path(pdf_path, first_page=page_num, last_page=page_num, dpi=300)
-                        if images:
-                            ocr_text = pytesseract.image_to_string(images[0], lang='eng')
+                # Method 5: OCR as last resort for scanned PDFs (S6: English + Bangla)
+                if (not page_text or len(page_text.strip()) < 10) and get_ocr_languages():
+                    budget = _ocr_page_budget()
+                    if ocr_pages_done < budget:
+                        ocr_pages_done += 1
+                        try:
+                            print(f"Page {page_num}: Attempting OCR (scanned content detected)")
+                            ocr_text = ocr_pdf_page(pdf_path, page_num)
                             if ocr_text and len(ocr_text.strip()) > len(page_text or ''):
                                 page_text = ocr_text
                                 print(f"Page {page_num}: OCR successful")
-                    except Exception as e:
-                        print(f"OCR failed for page {page_num}: {e}")
+                        except Exception as e:
+                            print(f"OCR failed for page {page_num}: {e}")
+                    elif ocr_pages_done == budget:
+                        ocr_pages_done += 1  # log the limit once
+                        print(f"OCR page limit ({budget}) reached; later scanned pages are skipped")
                 
                 # Clean and store the text
                 if page_text:

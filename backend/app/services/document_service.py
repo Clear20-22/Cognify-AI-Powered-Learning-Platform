@@ -2,6 +2,7 @@
 Document Service - Business logic for document management
 """
 
+import asyncio
 import os
 import uuid
 import tempfile
@@ -182,7 +183,11 @@ class DocumentService:
             # Extract text with progress reporting every 20 pages/slides
             print(f"Starting text extraction...")
             pages: List[str] = []
-            extracted_text = extract_text_from_document(temp_file_path, purngre=20, pages_out=pages)
+            # Run in a worker thread: OCR of scanned pages takes seconds per page and
+            # must not block the event loop (the whole API) while it runs.
+            extracted_text = await asyncio.to_thread(
+                extract_text_from_document, temp_file_path, purngre=20, pages_out=pages
+            )
             
             # FR-DOC-03: a scanned/image-only file yields no text -> Failed, not Completed
             if len((extracted_text or "").strip()) < MIN_EXTRACTED_CHARS:

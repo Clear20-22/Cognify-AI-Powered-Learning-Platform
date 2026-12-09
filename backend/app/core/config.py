@@ -63,6 +63,13 @@ class Settings(BaseSettings):
     # API docs, and the frontend via GET /api/documents/upload-limit)
     DOCUMENT_MAX_UPLOAD_MB: int = 50
 
+    # OCR for scanned PDFs (S6 / W15). Languages are Tesseract codes joined by "+"
+    # (eng = English, ben = Bangla); ones that are not installed are skipped.
+    OCR_LANGUAGES: str = "eng+ben"
+    OCR_DPI: int = 250
+    OCR_PAGE_TIMEOUT_SECONDS: int = 60
+    OCR_MAX_PAGES: int = 100  # pages OCR-ed per document, to bound processing time
+
     # AI Service Settings
     GROQ_API_KEY: Optional[str] = None
     GEMINI_API_KEY: Optional[str] = None

@@ -34,6 +34,7 @@ from app.db.init_db import InMemoryDataStore
 
 # Service imports
 from app.services.ai_service import AIService
+from app.pdfReader.extract_pdf import get_ocr_status
 
 # API router
 from app.api.v1.router import router as api_v1_router
@@ -219,6 +220,7 @@ async def health_check():
             "groq_enabled": ai_service.groq_enabled,
             "gemini_enabled": ai_service.gemini_enabled
         },
+        "ocr": get_ocr_status(),
         "database": {
             "connected": isinstance(app.state.data_store, MongoDataStore),
             "type": "MongoDB" if isinstance(app.state.data_store, MongoDataStore) else "InMemory"
