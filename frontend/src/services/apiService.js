@@ -651,6 +651,83 @@ class ApiService {
     });
   }
 
+  // Teacher quiz API methods (MIM — FR-QZ-01..09, FR-ANL-03/04)
+  async quizRequest(path, { method = 'GET', body } = {}) {
+    const response = await fetch(`${this.baseURL}/api/quizzes${path}`, {
+      method,
+      headers: this.authHeaders('Sign in to use quizzes'),
+      body: body && JSON.stringify(body)
+    });
+    if (response.status === 204) return null;
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      if (response.status === 401) {
+        this.invalidateSession();
+        throw new Error('Your session expired. Please sign in again.');
+      }
+      const detail = data && (typeof data.detail === 'string' ? data.detail : data.detail?.[0]?.msg);
+      throw new Error(detail || `HTTP error! status: ${response.status}`);
+    }
+    return data;
+  }
+
+  async listQuizzes(courseId = '') {
+    return this.quizRequest(courseId ? `?course_id=${encodeURIComponent(courseId)}` : '');
+  }
+
+  async getQuiz(quizId) {
+    return this.quizRequest(`/${encodeURIComponent(quizId)}`);
+  }
+
+  async createQuiz(fields) {
+    return this.quizRequest('', { method: 'POST', body: fields });
+  }
+
+  async updateQuiz(quizId, fields) {
+    return this.quizRequest(`/${encodeURIComponent(quizId)}`, { method: 'PATCH', body: fields });
+  }
+
+  async publishQuiz(quizId, startAt, endAt) {
+    return this.quizRequest(`/${encodeURIComponent(quizId)}/publish`, {
+      method: 'POST',
+      body: { start_at: startAt, end_at: endAt }
+    });
+  }
+
+  async deleteQuiz(quizId) {
+    return this.quizRequest(`/${encodeURIComponent(quizId)}`, { method: 'DELETE' });
+  }
+
+  async startQuizAttempt(quizId) {
+    return this.quizRequest(`/${encodeURIComponent(quizId)}/attempts`, { method: 'POST' });
+  }
+
+  async listQuizAttempts(quizId) {
+    return this.quizRequest(`/${encodeURIComponent(quizId)}/attempts`);
+  }
+
+  async getQuizAttempt(attemptId) {
+    return this.quizRequest(`/attempts/${encodeURIComponent(attemptId)}`);
+  }
+
+  async saveQuizAnswers(attemptId, answers) {
+    return this.quizRequest(`/attempts/${encodeURIComponent(attemptId)}/answers`, {
+      method: 'PUT',
+      body: { answers }
+    });
+  }
+
+  async submitQuizAttempt(attemptId, answers) {
+    return this.quizRequest(`/attempts/${encodeURIComponent(attemptId)}/submit`, {
+      method: 'POST',
+      body: { answers }
+    });
+  }
+
+  async getTopicAnalytics() {
+    return this.quizRequest('/analytics/topics');
+  }
+
   // Assignment API methods (FR-ASG-01..08)
   // `body` is either a plain object (sent as JSON) or FormData (multipart, for files).
   async assignmentRequest(path, { method = 'GET', body } = {}) {
@@ -753,6 +830,14 @@ class ApiService {
   }
 
   // Document API methods
+  // S3: the upload limit lives in backend config (DOCUMENT_MAX_UPLOAD_MB)
+  async getUploadLimitMb() {
+    const response = await fetch(`${this.baseURL}/api/documents/upload-limit`);
+    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+    const data = await response.json();
+    return data.max_upload_mb;
+  }
+
   async uploadDocument(userId, file) {
     try {
       const formData = new FormData();
@@ -854,6 +939,31 @@ class ApiService {
       console.error('API Error:', error);
       throw new Error(`Failed to delete document: ${error.message}`);
     }
+  }
+
+  // FR-DOC-07: ask a question grounded in one document
+  async askDocument(docId, userId, question) {
+    const token = localStorage.getItem('access_token');
+    const headers = { 'Content-Type': 'application/json' };
+    if (token && token !== 'demo-token') {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const response = await fetch(`${this.baseURL}/api/documents/${docId}/ask?user_id=${userId}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ question })
+    });
+
+    if (!response.ok) {
+      let detail = `HTTP error! status: ${response.status}`;
+      try {
+        const body = await response.json();
+        if (body && body.detail) detail = body.detail;
+      } catch { /* keep default message */ }
+      throw new Error(detail);
+    }
+    return response.json();
   }
 
   async processDocument(docId, userId, action, options = {}) {
@@ -1069,6 +1179,51 @@ class ApiService {
     } catch (error) {
       console.error('❌ API Error fetching quiz attempt:', error);
       return { success: false, attempt: null };
+    }
+  }
+
+  // SOJIB: Chat message with 30s timeout & backend error detail (FR-AI-09, FR-AI-10)
+  async sendChatMessageWithGuard(message, userId, context = null, chatId = null, timeoutMs = 30000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(`${this.baseURL}/api/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          message,
+          user_id: userId,
+          context,
+          chat_id: chatId
+        })
+      });
+
+      if (!response.ok) {
+        let detail = `HTTP error! status: ${response.status}`;
+        try {
+          const errBody = await response.json();
+          if (errBody?.detail) detail = errBody.detail;
+        } catch {
+          // ignore non-JSON error bodies
+        }
+        const err = new Error(detail);
+        err.status = response.status;
+        throw err;
+      }
+
+      return await response.json();
+    } catch (error) {
+      if (error.name === 'AbortError') {
+        const timeoutErr = new Error('AI request timed out after 30 seconds. Please try again.');
+        timeoutErr.status = 504;
+        throw timeoutErr;
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
     }
   }
 }

@@ -44,8 +44,22 @@ class DocumentListResponse(BaseModel):
 class DocumentProcessRequest(BaseModel):
     """Request to process document with AI."""
     
-    action: str = Field(..., description="Action: generate_notes, generate_quiz, summarize")
+    action: str = Field(..., description="Action: generate_notes, generate_quiz, summarize, important_topics")
     options: Dict[str, Any] = Field(default_factory=dict)
+
+
+class DocumentAskRequest(BaseModel):
+    """Question about one document (FR-DOC-07)."""
+
+    question: str = Field(..., min_length=1, max_length=1000)
+
+
+class DocumentAskResponse(BaseModel):
+    """Answer grounded in the document's text."""
+
+    success: bool
+    answer: str
+    grounded: bool = Field(description="False when the document had nothing relevant to the question")
 
 
 class DocumentProcessResponse(BaseModel):

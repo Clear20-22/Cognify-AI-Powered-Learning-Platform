@@ -56,3 +56,12 @@ def teacher_signup_without_approval(monkeypatch):
     """
     from app.core.config import get_settings
     monkeypatch.setattr(get_settings(), "TEACHER_SIGNUP_REQUIRES_APPROVAL", False)
+
+
+@pytest.fixture(autouse=True)
+def reset_ai_rate_limiter():
+    """Per-user AI rate limits (FR-AI-10) are process-wide; reset between tests."""
+    from app.services.ai_service import ai_rate_limiter
+    ai_rate_limiter.reset()
+    yield
+    ai_rate_limiter.reset()

@@ -3,12 +3,44 @@ AI Service - Handles AI/ML operations with Groq, Gemini, and Mock providers.
 Refactored with Strategy, Factory Method, Chain of Responsibility, and Resilience Decorator patterns.
 """
 
+import asyncio
 import os
 import logging
 from typing import List, Dict, Any, Optional
+from app.core.config import get_settings
+from app.core.security import SlidingWindowLimiter
 from app.services.ai_providers import AIProviderFactory, AIProviderChain
 
 logger = logging.getLogger(__name__)
+
+# Shared per-user/per-IP AI request rate limiter (FR-AI-10)
+ai_rate_limiter = SlidingWindowLimiter()
+
+
+class AITimeoutError(Exception):
+    """Raised when an AI provider call exceeds the configured timeout (FR-AI-09)."""
+
+
+class AIRateLimitError(Exception):
+    """Raised when a user exceeds the AI request rate limit (FR-AI-10)."""
+
+    def __init__(self, retry_after: int, limit: int):
+        self.retry_after = retry_after
+        self.limit = limit
+        super().__init__(
+            f"AI rate limit exceeded ({limit} requests per hour). Please retry in {retry_after} seconds."
+        )
+
+
+def enforce_ai_rate_limit(key: str) -> None:
+    """Check and record an AI request against the configured hourly rate limit."""
+    settings = get_settings()
+    limit = settings.AI_RATE_LIMIT_PER_HOUR
+    window = settings.AI_RATE_LIMIT_WINDOW_SECONDS
+    retry_after = ai_rate_limiter.retry_after(key, limit, window)
+    if retry_after is not None:
+        raise AIRateLimitError(retry_after=retry_after, limit=limit)
+    ai_rate_limiter.hit(key, window)
 
 
 class AIService:
@@ -27,12 +59,65 @@ class AIService:
         self.active_provider = primary.name if primary.name != "mock" else None
         self.groq_client = getattr(primary, "_client", None) if primary.name == "groq" else None
         self.gemini_model = getattr(primary, "_model", None) if primary.name == "gemini" else None
-        self.groq_model_name = "llama-3.3-70b-versatile"
-        self.gemini_model_name = "gemini-2.0-flash-exp"
+        # Report the models actually configured for the providers (not hard-coded names)
+        settings = get_settings()
+        self.groq_model_name = settings.AI_MODEL_GROQ
+        self.gemini_model_name = settings.AI_MODEL_GEMINI
+        names = [p.name for p in self.chain.providers]
+        self.groq_enabled = "groq" in names
+        self.gemini_enabled = "gemini" in names
 
     def generate_response(self, prompt: str, context: Optional[str] = None) -> str:
         """Generate AI response through provider strategy chain."""
         return self.chain.execute("generate_response", prompt, context)
+
+    async def generate_response_async(
+        self,
+        prompt: str,
+        context: Optional[str] = None,
+        timeout: Optional[float] = None,
+    ) -> str:
+        """Generate AI response asynchronously with a hard timeout (FR-AI-09)."""
+        effective_timeout = (
+            timeout if timeout is not None else float(get_settings().AI_REQUEST_TIMEOUT_SECONDS)
+        )
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(self.generate_response, prompt, context),
+                timeout=effective_timeout,
+            )
+        except asyncio.TimeoutError as exc:
+            logger.warning(f"⏱️ AI request timed out after {effective_timeout}s")
+            raise AITimeoutError(
+                f"AI request timed out after {int(effective_timeout)} seconds. Please try again."
+            ) from exc
+
+    async def generate_chat_conversation_async(
+        self,
+        topic: str,
+        difficulty: str = "intermediate",
+        num_exchanges: int = 3,
+        timeout: Optional[float] = None,
+    ) -> List[Dict[str, str]]:
+        """Generate an educational chat conversation asynchronously with a timeout (FR-AI-09)."""
+        effective_timeout = (
+            timeout if timeout is not None else float(get_settings().AI_REQUEST_TIMEOUT_SECONDS)
+        )
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(
+                    self.generate_chat_conversation,
+                    topic,
+                    difficulty,
+                    num_exchanges,
+                ),
+                timeout=effective_timeout,
+            )
+        except asyncio.TimeoutError as exc:
+            logger.warning(f"⏱️ AI chat creation timed out after {effective_timeout}s")
+            raise AITimeoutError(
+                f"AI request timed out after {int(effective_timeout)} seconds. Please try again."
+            ) from exc
 
     def generate_chat_conversation(
         self,
@@ -177,6 +262,80 @@ Explanation: [explanation]
 
     async def generate_summary(self, text: str) -> str:
         return self.chain.execute("summarize_text", text)
+
+    NOT_IN_DOCUMENT = "I couldn't find that in this document."
+
+    @staticmethod
+    def select_relevant_chunks(question: str, chunks: List[str], limit: int = 3) -> List[str]:
+        """Rank chunks by how many distinct question words they contain (keyword retrieval)."""
+        import re
+
+        stop = {"the", "and", "what", "which", "who", "how", "why", "when", "where", "does",
+                "that", "this", "with", "from", "for", "are", "was", "were", "about", "into",
+                "can", "you", "tell", "explain", "please", "document"}
+        words = {w for w in re.findall(r"\w+", question.lower()) if len(w) > 2 and w not in stop}
+        scored = []
+        for idx, chunk in enumerate(chunks):
+            low = chunk.lower()
+            score = sum(1 for w in words if w in low)
+            if score:
+                scored.append((-score, idx, chunk))
+        scored.sort()
+        return [c for _, _, c in scored[:limit]]
+
+    async def answer_document_question(self, question: str, chunks: List[str]) -> tuple[str, bool]:
+        """FR-DOC-07: answer using only the document. Returns (answer, grounded)."""
+        relevant = self.select_relevant_chunks(question, chunks)
+        if not relevant:
+            return self.NOT_IN_DOCUMENT, False
+        excerpts = "\n\n---\n\n".join(relevant)
+        prompt = (
+            "Answer the student's question using ONLY the document excerpts below. "
+            f"If the excerpts do not contain the answer, reply exactly: {self.NOT_IN_DOCUMENT}\n"
+            "Be concise and answer in the language of the question.\n\n"
+            f"DOCUMENT EXCERPTS:\n{excerpts[:9000]}\n\nQUESTION: {question}"
+        )
+        answer = (await self.generate_response_async(prompt)).strip()
+        return answer, not answer.startswith(self.NOT_IN_DOCUMENT)
+
+    async def generate_important_topics(self, text: str, max_topics: int = 10) -> List[str]:
+        """FR-DOC-05: key topics of a document as a list, separate from the summary."""
+        prompt = (
+            f"List the {max_topics} most important topics covered in this document. "
+            "Reply with ONLY a JSON array of short topic names (2-6 words each), "
+            f"no explanations.\n\n{text[:6000]}"
+        )
+        raw = await self.generate_response_async(prompt)
+        topics = self._parse_topic_list(raw, max_topics)
+        return topics if topics else ["Key concepts (connect Groq/Gemini for live topic extraction)"]
+
+    @staticmethod
+    def _parse_topic_list(raw: str, max_topics: int = 10) -> List[str]:
+        """Parse a JSON array reply, or fall back to bullet/numbered lines."""
+        import json
+        import re
+
+        raw = (raw or "").strip()
+        items: List[Any] = []
+        match = re.search(r"\[.*\]", raw, re.DOTALL)
+        if match:
+            try:
+                loaded = json.loads(match.group(0))
+                if isinstance(loaded, list):
+                    items = loaded
+            except ValueError:
+                items = []
+        if not items:
+            for line in raw.splitlines():
+                cleaned = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip(" *_`\"")
+                if cleaned and cleaned != line.strip() and len(cleaned) <= 120:
+                    items.append(cleaned)
+        topics: List[str] = []
+        for item in items:
+            name = str(item).strip()
+            if name and name.lower() not in (t.lower() for t in topics):
+                topics.append(name)
+        return topics[:max_topics]
 
     async def generate_quiz_from_text(self, text: str, num_questions: int = 5) -> List[Dict[str, Any]]:
         prompt = f"Create {num_questions} exam questions from this document:\n\n{text[:3000]}"
