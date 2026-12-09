@@ -46,3 +46,12 @@ def reset_auth_rate_limiter():
     auth_rate_limiter.reset()
     yield
     auth_rate_limiter.reset()
+
+
+@pytest.fixture(autouse=True)
+def reset_ai_rate_limiter():
+    """Per-user AI rate limits (FR-AI-10) are process-wide; reset between tests."""
+    from app.services.ai_service import ai_rate_limiter
+    ai_rate_limiter.reset()
+    yield
+    ai_rate_limiter.reset()
