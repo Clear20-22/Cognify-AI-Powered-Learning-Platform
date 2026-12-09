@@ -15,6 +15,17 @@ from app.models.document import Document
 from app.pdfReader.extract_pdf import extract_text_from_document, prepare_text_for_llm
 from app.db.base import MongoDataStore
 
+# FR-DOC-03: below this many characters a file counts as having no extractable text
+MIN_EXTRACTED_CHARS = 10
+NO_TEXT_MESSAGE = (
+    "No readable text found. This looks like a scanned or image-only file. "
+    "Upload a text-based PDF/PPTX instead."
+)
+
+
+class NoExtractableTextError(Exception):
+    """Raised when a document yields no usable text (e.g. a scanned PDF)."""
+
 
 class DocumentService:
     """Service for document upload, storage, and processing."""
@@ -165,6 +176,10 @@ class DocumentService:
             # Extract text with progress reporting every 20 pages/slides
             print(f"Starting text extraction...")
             extracted_text = extract_text_from_document(temp_file_path, purngre=20)
+            
+            # FR-DOC-03: a scanned/image-only file yields no text -> Failed, not Completed
+            if len((extracted_text or "").strip()) < MIN_EXTRACTED_CHARS:
+                raise NoExtractableTextError(NO_TEXT_MESSAGE)
             
             # Count pages/slides (rough estimate from extracted text)
             page_count = len(extracted_text.split("---")) if "---" in extracted_text else None

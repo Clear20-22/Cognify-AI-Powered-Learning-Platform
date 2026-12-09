@@ -3,7 +3,7 @@ Document API Endpoints
 """
 
 from typing import Optional, Dict, Any
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, status, Query
+from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, status, Query, Request
 from fastapi.responses import FileResponse, Response
 import logging
 import os
@@ -16,11 +16,18 @@ from app.schemas.document import (
     DocumentResponse,
     DocumentListResponse,
     DocumentProcessRequest,
-    DocumentProcessResponse
+    DocumentProcessResponse,
+    DocumentAskRequest,
+    DocumentAskResponse,
 )
 from app.schemas.quiz_attempt import QuizSubmitRequest, QuizAttemptResponse
 from app.services.document_service import DocumentService
-from app.services.ai_service import AIService
+from app.services.ai_service import (
+    AIService,
+    AITimeoutError,
+    AIRateLimitError,
+    enforce_ai_rate_limit,
+)
 from app.models.quiz_attempt import QuizAttempt
 from app.database import Database
 
@@ -308,7 +315,7 @@ async def process_document(
     Process a document with AI.
     
     - **doc_id**: Document ID
-    - **action**: Action to perform (generate_notes, generate_quiz, summarize)
+    - **action**: Action to perform (generate_notes, generate_quiz, summarize, important_topics)
     - **user_id**: Optional user ID (for unauthenticated requests)
     """
     # Use authenticated user ID if available, otherwise use provided user_id
@@ -353,6 +360,11 @@ async def process_document(
             summary = await ai_service.generate_summary(text)
             result = {"summary": summary}
             
+        elif request.action == "important_topics":
+            text = "\n\n".join(chunks[:3])
+            topics = await ai_service.generate_important_topics(text)
+            result = {"topics": topics}
+
         else:
             raise HTTPException(status_code=400, detail=f"Unknown action: {request.action}")
         
@@ -369,6 +381,64 @@ async def process_document(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to process document: {str(e)}"
+        )
+
+
+@router.post("/{doc_id}/ask", response_model=DocumentAskResponse)
+async def ask_document(
+    doc_id: str,
+    request: DocumentAskRequest,
+    http_request: Request,
+    user_id: Optional[str] = Query(None),
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
+    doc_service: DocumentService = Depends(get_document_service),
+    ai_service: AIService = Depends(get_ai_service)
+):
+    """
+    Ask a question about a document; the answer is grounded in its text (FR-DOC-07).
+
+    - **doc_id**: Document ID
+    - **question**: The student's question
+    """
+    effective_user_id = current_user["id"] if current_user else user_id
+    if not effective_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="User ID required (either via authentication or query parameter)"
+        )
+    question = request.question.strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Question cannot be empty")
+
+    try:
+        document = await doc_service.get_document(doc_id, effective_user_id)
+        if not document:
+            raise HTTPException(status_code=404, detail="Document not found")
+        if document.processing_status != "completed":
+            raise HTTPException(status_code=400, detail="Document is not ready for questions")
+
+        chunks = await doc_service.get_document_text_chunks(doc_id, effective_user_id)
+        if not chunks:
+            raise HTTPException(status_code=400, detail="No text extracted from document")
+
+        enforce_ai_rate_limit(f"ai_user:{effective_user_id}")
+        answer, grounded = await ai_service.answer_document_question(question, chunks)
+        return DocumentAskResponse(success=True, answer=answer, grounded=grounded)
+    except AIRateLimitError as e:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(e),
+            headers={"Retry-After": str(e.retry_after)},
+        )
+    except AITimeoutError as e:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Ask document error: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to answer question: {str(e)}"
         )
 
 

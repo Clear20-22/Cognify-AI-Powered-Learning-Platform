@@ -803,6 +803,31 @@ class ApiService {
     }
   }
 
+  // FR-DOC-07: ask a question grounded in one document
+  async askDocument(docId, userId, question) {
+    const token = localStorage.getItem('access_token');
+    const headers = { 'Content-Type': 'application/json' };
+    if (token && token !== 'demo-token') {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const response = await fetch(`${this.baseURL}/api/documents/${docId}/ask?user_id=${userId}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ question })
+    });
+
+    if (!response.ok) {
+      let detail = `HTTP error! status: ${response.status}`;
+      try {
+        const body = await response.json();
+        if (body && body.detail) detail = body.detail;
+      } catch { /* keep default message */ }
+      throw new Error(detail);
+    }
+    return response.json();
+  }
+
   async processDocument(docId, userId, action, options = {}) {
     try {
       const token = localStorage.getItem('access_token');
