@@ -10,7 +10,6 @@ from typing import Optional, List, Dict, Any
 from datetime import datetime
 from pathlib import Path
 from fastapi import UploadFile, HTTPException
-from bson import ObjectId
 
 from app.models.document import Document
 from app.pdfReader.extract_pdf import extract_text_from_document, prepare_text_for_llm
@@ -42,9 +41,8 @@ class DocumentService:
         return get_settings().DOCUMENT_MAX_UPLOAD_MB * 1024 * 1024
     
     def __init__(self, data_store: MongoDataStore):
+        # Works with any IDataStore (MongoDB/GridFS or the in-memory store)
         self.data_store = data_store
-        self.db = data_store.db
-        self.fs = data_store.fs  # GridFS bucket
         self.upload_dir = Path("uploads")
         self.upload_dir.mkdir(exist_ok=True)
     
@@ -95,11 +93,11 @@ class DocumentService:
         # Generate unique document ID
         doc_id = f"doc_{uuid.uuid4().hex[:12]}"
         
-        # Upload file to GridFS
-        gridfs_id = await self.fs.upload_from_stream(
-            filename=safe_filename,
-            source=file_content,
-            metadata={
+        # Save the file bytes (GridFS on MongoDB, memory otherwise)
+        gridfs_id = await self.data_store.store_document_file(
+            safe_filename,
+            file_content,
+            {
                 "doc_id": doc_id,
                 "user_id": user_id,
                 "file_type": file_ext[1:],
@@ -116,13 +114,13 @@ class DocumentService:
             file_type=file_ext[1:],  # Remove the dot
             file_size=file_size,
             file_path=None,  # Not using filesystem anymore
-            gridfs_id=str(gridfs_id),  # Store GridFS ObjectId
+            gridfs_id=gridfs_id,  # id of the stored file
             processing_status="pending",
             created_at=datetime.now()
         )
         
         # Store in database
-        await self.db.documents.insert_one(document.model_dump())
+        await self.data_store.add_document(document.model_dump())
         
         # Start background processing (in production, use background tasks)
         try:
@@ -145,13 +143,10 @@ class DocumentService:
         temp_file_path = None
         try:
             # Update status to processing
-            await self.db.documents.update_one(
-                {"id": doc_id},
-                {"$set": {"processing_status": "processing"}}
-            )
+            await self.data_store.update_document(doc_id, {"processing_status": "processing"})
             
             # Get document info to determine file type
-            doc_info = await self.db.documents.find_one({"id": doc_id})
+            doc_info = await self.data_store.get_document(doc_id)
             if not doc_info:
                 raise Exception(f"Document {doc_id} not found")
             
@@ -161,24 +156,16 @@ class DocumentService:
             print(f"Processing document {doc_id}: {doc_info.get('filename')}")
             print(f"File type: {file_type}, Size: {doc_info.get('file_size', 0)} bytes")
             
-            # Download file from GridFS with streaming for large files
-            grid_out = await self.fs.open_download_stream(gridfs_id)
-            
-            # Create temporary file with correct extension
+            # Read the stored file and write it to a temp file with the right extension
+            file_bytes = await self.data_store.read_document_file(gridfs_id)
+            if file_bytes is None:
+                raise Exception(f"Stored file for document {doc_id} not found")
+
             with tempfile.NamedTemporaryFile(delete=False, suffix=file_suffix) as temp_file:
-                # Stream file in chunks to handle large files
-                chunk_size = 1024 * 1024  # 1MB chunks
-                total_written = 0
-                
-                while True:
-                    chunk = await grid_out.read(chunk_size)
-                    if not chunk:
-                        break
-                    temp_file.write(chunk)
-                    total_written += len(chunk)
-                
+                temp_file.write(file_bytes)
                 temp_file_path = temp_file.name
-                print(f"Downloaded {total_written} bytes to {temp_file_path}")
+                print(f"Wrote {len(file_bytes)} bytes to {temp_file_path}")
+            del file_bytes
             
             # Extract text with progress reporting every 20 pages/slides
             print(f"Starting text extraction...")
@@ -216,20 +203,18 @@ class DocumentService:
                 stored_pages.append(page_text)
 
             # Update document with extracted text
-            await self.db.documents.update_one(
-                {"id": doc_id},
+            await self.data_store.update_document(
+                doc_id,
                 {
-                    "$set": {
-                        "extracted_text": stored_text,
-                        "page_texts": stored_pages or None,
-                        "page_count": page_count,
-                        "processing_status": "completed",
-                        "processed_at": datetime.now(),
-                        "metadata.extraction_stats": {
-                            "total_chars": len(extracted_text),
-                            "stored_chars": len(stored_text),
-                            "truncated": len(extracted_text) > 500000
-                        }
+                    "extracted_text": stored_text,
+                    "page_texts": stored_pages or None,
+                    "page_count": page_count,
+                    "processing_status": "completed",
+                    "processed_at": datetime.now(),
+                    "metadata.extraction_stats": {
+                        "total_chars": len(extracted_text),
+                        "stored_chars": len(stored_text),
+                        "truncated": len(extracted_text) > 500000
                     }
                 }
             )
@@ -243,15 +228,13 @@ class DocumentService:
             traceback.print_exc()
             
             # Mark as failed with detailed error info
-            await self.db.documents.update_one(
-                {"id": doc_id},
+            await self.data_store.update_document(
+                doc_id,
                 {
-                    "$set": {
-                        "processing_status": "failed",
-                        "metadata.error": error_msg,
-                        "metadata.error_type": type(e).__name__,
-                        "processed_at": datetime.now()
-                    }
+                    "processing_status": "failed",
+                    "metadata.error": error_msg,
+                    "metadata.error_type": type(e).__name__,
+                    "processed_at": datetime.now()
                 }
             )
         finally:
@@ -273,8 +256,7 @@ class DocumentService:
         Returns:
             List of documents
         """
-        cursor = self.db.documents.find({"user_id": user_id}).sort("created_at", -1)
-        documents = await cursor.to_list(length=100)
+        documents = await self.data_store.list_documents(user_id, limit=100)
         return [Document(**doc) for doc in documents]
     
     async def get_document(self, doc_id: str, user_id: str) -> Optional[Document]:
@@ -288,7 +270,7 @@ class DocumentService:
         Returns:
             Document if found and belongs to user, None otherwise
         """
-        doc_data = await self.db.documents.find_one({"id": doc_id, "user_id": user_id})
+        doc_data = await self.data_store.get_document(doc_id, user_id)
         if doc_data:
             return Document(**doc_data)
         return None
@@ -309,10 +291,10 @@ class DocumentService:
         if not document:
             return False
         
-        # Delete file from GridFS
+        # Delete the stored file
         try:
             if document.gridfs_id:
-                await self.fs.delete(ObjectId(document.gridfs_id))
+                await self.data_store.delete_document_file(document.gridfs_id)
             # Also delete old filesystem files if they exist (for backward compatibility)
             elif document.file_path:
                 file_path = Path(document.file_path)
@@ -322,8 +304,7 @@ class DocumentService:
             print(f"Error deleting file: {e}")
         
         # Delete from database
-        result = await self.db.documents.delete_one({"id": doc_id, "user_id": user_id})
-        return result.deleted_count > 0
+        return await self.data_store.delete_document(doc_id, user_id)
     
     async def get_document_file(self, doc_id: str, user_id: str) -> Optional[bytes]:
         """
@@ -340,13 +321,12 @@ class DocumentService:
         if not document:
             return None
         
-        # Try GridFS first (new method)
+        # Try the data store first (GridFS or memory)
         if document.gridfs_id:
-            try:
-                grid_out = await self.fs.open_download_stream(ObjectId(document.gridfs_id))
-                return await grid_out.read()
-            except Exception as e:
-                print(f"Error retrieving file from GridFS: {e}")
+            content = await self.data_store.read_document_file(document.gridfs_id)
+            if content is not None:
+                return content
+            print(f"Stored file {document.gridfs_id} not found for document {doc_id}")
         
         # Fallback to filesystem (old method, backward compatibility)
         if document.file_path:
