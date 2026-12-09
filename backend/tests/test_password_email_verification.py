@@ -103,3 +103,19 @@ def test_password_reset_changes_password(test_client, sent_emails):
         json={"token": token, "new_password": "AnotherSecure789"},
     )
     assert replay.status_code == 400
+
+
+def test_new_email_action_routes_are_rate_limited(test_client, monkeypatch):
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "AUTH_RATE_LIMIT_WINDOW_MINUTES", 10)
+    for _ in range(5):
+        response = test_client.post(
+            "/api/auth/password-reset/request",
+            json={"email": "rate-limit@test.com"},
+        )
+        assert response.status_code == 200
+    blocked = test_client.post(
+        "/api/auth/password-reset/request",
+        json={"email": "rate-limit@test.com"},
+    )
+    assert blocked.status_code == 429

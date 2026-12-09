@@ -283,6 +283,23 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const confirmPasswordReset = async (token, newPassword) => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/password-reset/confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, new_password: newPassword }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        return { error: { message: getErrorMessage(data, "Could not reset password") } };
+      }
+      return { error: null, message: data.message };
+    } catch {
+      return { error: { message: "Network error. Please try again." } };
+    }
+  };
+
   // Sign in anonymously for demo mode
   const signInAnonymously = async () => {
     try {
@@ -328,6 +345,7 @@ export function AuthProvider({ children }) {
     changePassword,
     requestPasswordReset,
     confirmEmailVerification,
+    confirmPasswordReset,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

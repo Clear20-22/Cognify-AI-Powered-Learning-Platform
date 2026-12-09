@@ -5,6 +5,7 @@ User Service - Handles user-related operations
 import hmac
 import logging
 import smtplib
+import asyncio
 from email.message import EmailMessage
 from typing import Optional, Dict, Any, List
 from datetime import datetime, timedelta
@@ -98,7 +99,16 @@ class UserService:
         if not settings.SMTP_HOST or not settings.SMTP_FROM:
             logger.warning("SMTP is not configured; email delivery was skipped")
             return
+        await asyncio.to_thread(
+            self._send_email_sync,
+            recipient,
+            subject,
+            body,
+        )
 
+    def _send_email_sync(self, recipient: str, subject: str, body: str) -> None:
+        """Run blocking SMTP delivery in a worker thread."""
+        settings = get_settings()
         message = EmailMessage()
         message["Subject"] = subject
         message["From"] = settings.SMTP_FROM
