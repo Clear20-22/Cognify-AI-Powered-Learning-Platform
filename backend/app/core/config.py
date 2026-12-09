@@ -75,6 +75,12 @@ class Settings(BaseSettings):
     
     # Logging
     LOG_LEVEL: str = "INFO"
+    LOG_JSON: bool = False  # true = one JSON object per log line (production)
+
+    # Error monitoring (Sentry). Off unless SENTRY_DSN is set.
+    SENTRY_DSN: Optional[str] = None
+    SENTRY_ENVIRONMENT: str = "development"
+    SENTRY_TRACES_SAMPLE_RATE: float = 0.0
     
     class Config:
         env_file = ".env"
