@@ -584,6 +584,51 @@ class ApiService {
     });
   }
 
+  async listInstitutionDepartments() {
+    return this.adminRequest('/institution/departments');
+  }
+
+  async addInstitutionDepartment(name) {
+    return this.adminRequest('/institution/departments', {
+      method: 'POST',
+      body: JSON.stringify({ name })
+    });
+  }
+
+  async removeInstitutionDepartment(name) {
+    return this.adminRequest(`/institution/departments/${encodeURIComponent(name)}`, {
+      method: 'DELETE'
+    });
+  }
+
+  async assignUserDepartment(userId, department) {
+    return this.adminRequest(`/institution/users/${userId}/department`, {
+      method: 'PATCH',
+      body: JSON.stringify({ department })
+    });
+  }
+
+  async getInstitutionReport() {
+    return this.adminRequest('/institution/report');
+  }
+
+  async importInstitutionStudents(file) {
+    const form = new FormData();
+    form.append('file', file);
+    const headers = this.authHeaders('Sign in as an admin to import students');
+    delete headers['Content-Type'];
+    const response = await fetch(`${this.baseURL}/api/users/institution/students/import`, {
+      method: 'POST',
+      headers,
+      body: form
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(typeof data.detail === 'string' ? data.detail : 'Could not import students');
+    }
+    return data;
+  }
+
   invalidateSession() {
     window.dispatchEvent(new Event('cognify:session-expired'));
   }
