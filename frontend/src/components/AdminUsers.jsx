@@ -18,6 +18,7 @@ const toSummary = (user) => ({
   role: user.role,
   is_active: user.is_active,
   created_at: user.created_at,
+  teacher_request: user.teacher_request || null,
 });
 
 // Admin user management (FR-AUTH-09). The backend enforces admin-only access;
@@ -78,6 +79,25 @@ function AdminUsers({ onNavigate }) {
     }
   };
 
+  // Teacher sign-ups without an invite code wait here for approval (A4)
+  const decideTeacher = async (target, approve) => {
+    setBusyId(target.id);
+    setNotice(null);
+    try {
+      replaceUser(await apiService.decideTeacherRequest(target.id, approve));
+      setNotice({
+        type: "success",
+        text: approve
+          ? `${target.email} is now a Teacher`
+          : `Teacher request from ${target.email} declined`,
+      });
+    } catch (err) {
+      setNotice({ type: "error", text: err.message });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const toggleActive = async (target) => {
     const activate = !target.is_active;
     if (
@@ -108,6 +128,7 @@ function AdminUsers({ onNavigate }) {
     if (roleFilter && u.role !== roleFilter) return false;
     if (statusFilter === "active" && !u.is_active) return false;
     if (statusFilter === "inactive" && u.is_active) return false;
+    if (statusFilter === "pending" && u.teacher_request !== "pending") return false;
     if (!query) return true;
     return [u.full_name, u.email].some((text) =>
       (text || "").toLowerCase().includes(query)
@@ -120,6 +141,7 @@ function AdminUsers({ onNavigate }) {
     teacher: users.filter((u) => u.role === "teacher").length,
     admin: users.filter((u) => u.role === "admin").length,
     inactive: users.filter((u) => !u.is_active).length,
+    pending: users.filter((u) => u.teacher_request === "pending").length,
   };
 
   const formatDate = (value) =>
@@ -173,13 +195,14 @@ function AdminUsers({ onNavigate }) {
           </div>
 
           {/* Summary */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 mb-6">
+          <div className="grid grid-cols-2 sm:grid-cols-6 gap-4 mb-6">
             {[
               { label: "Total users", value: counts.total },
               { label: "Students", value: counts.student },
               { label: "Teachers", value: counts.teacher },
               { label: "Admins", value: counts.admin },
               { label: "Deactivated", value: counts.inactive },
+              { label: "Teacher requests", value: counts.pending },
             ].map((stat) => (
               <div
                 key={stat.label}
@@ -223,6 +246,7 @@ function AdminUsers({ onNavigate }) {
               <option value="">All statuses</option>
               <option value="active">Active</option>
               <option value="inactive">Deactivated</option>
+              <option value="pending">Teacher request pending</option>
             </select>
           </div>
 
@@ -301,6 +325,30 @@ function AdminUsers({ onNavigate }) {
                               </option>
                             ))}
                           </select>
+                          {u.teacher_request === "pending" && (
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <span className="px-2 py-1 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800">
+                                Wants to be a teacher
+                              </span>
+                              <button
+                                onClick={() => decideTeacher(u, true)}
+                                disabled={busy}
+                                className="px-2 py-1 rounded-lg text-xs font-semibold text-green-700 hover:bg-green-50 disabled:opacity-50"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                onClick={() => decideTeacher(u, false)}
+                                disabled={busy}
+                                className="px-2 py-1 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                              >
+                                Decline
+                              </button>
+                            </div>
+                          )}
+                          {u.teacher_request === "declined" && (
+                            <p className="mt-1 text-xs text-gray-500">Teacher request declined</p>
+                          )}
                         </td>
                         <td className="px-4 py-3">
                           <span
