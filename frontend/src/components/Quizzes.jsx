@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import { Bars3Icon, PlusIcon } from "@heroicons/react/24/outline";
+import { Bars3Icon, FlagIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { apiService } from "../services/apiService";
 import Sidebar from "./Sidebar";
@@ -8,6 +8,7 @@ import QuizEditor from "./quizzes/QuizEditor";
 import QuizManage from "./quizzes/QuizManage";
 import QuizTake from "./quizzes/QuizTake";
 import AttemptResult from "./quizzes/AttemptResult";
+import ReportedQuestions from "./quizzes/ReportedQuestions";
 import { WINDOW_STYLES, formatDateTime } from "./quizzes/format";
 
 // Teacher-authored timed course quizzes (MIM — FR-QZ-01..09).
@@ -95,6 +96,9 @@ function Quizzes({ onNavigate }) {
           }} />
       );
     }
+    if (view.mode === "reports") {
+      return <ReportedQuestions onBack={backToList} />;
+    }
     if (view.mode === "take") {
       return (
         <QuizTake attempt={view.attempt}
@@ -130,10 +134,16 @@ function Quizzes({ onNavigate }) {
           </p>
         </div>
         {isTeacher && (
-          <button type="button" data-tour="quizzes-new" onClick={() => setView({ mode: "create" })}
-            className="inline-flex items-center gap-2 px-5 py-3 bg-red-600 text-white rounded-xl font-semibold hover:bg-red-700">
-            <PlusIcon className="w-5 h-5" /> New quiz
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setView({ mode: "reports" })}
+              className="inline-flex items-center gap-2 px-5 py-3 border border-gray-300 bg-white text-gray-800 rounded-xl font-semibold hover:bg-gray-50">
+              <FlagIcon className="w-5 h-5" /> Reported questions
+            </button>
+            <button type="button" data-tour="quizzes-new" onClick={() => setView({ mode: "create" })}
+              className="inline-flex items-center gap-2 px-5 py-3 bg-red-600 text-white rounded-xl font-semibold hover:bg-red-700">
+              <PlusIcon className="w-5 h-5" /> New quiz
+            </button>
+          </div>
         )}
       </div>
 

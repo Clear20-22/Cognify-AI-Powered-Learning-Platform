@@ -34,6 +34,8 @@ class InMemoryDataStore(IDataStore):
 
         self.quizzes: Dict[str, Dict[str, Any]] = {}
         self.quiz_attempts: Dict[str, Dict[str, Any]] = {}
+        self.question_reports: Dict[str, Dict[str, Any]] = {}
+
         self.read_states: Dict[str, Dict[str, Any]] = {}
     # User methods
     async def add_user(self, user_id: str, user_data: Dict[str, Any]) -> Dict[str, Any]:
@@ -484,6 +486,27 @@ class InMemoryDataStore(IDataStore):
         for aid in doomed:
             del self.quiz_attempts[aid]
         return len(doomed)
+
+    # "Report a wrong question" (MIM — M6)
+    async def add_question_report(self, report_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        data["id"] = report_id
+        data["created_at"] = datetime.now().isoformat()
+        self.question_reports[report_id] = data
+        return data
+
+    async def get_question_report(self, report_id: str) -> Optional[Dict[str, Any]]:
+        return self.question_reports.get(report_id)
+
+    async def list_question_reports(self, filters: Dict[str, Any], limit: int = 500) -> List[Dict[str, Any]]:
+        matching = [r for r in self.question_reports.values() if self._matches(r, filters)]
+        return sorted(matching, key=lambda x: x.get("created_at", ""), reverse=True)[:limit]
+
+    async def update_question_report(self, report_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if report_id in self.question_reports:
+            self.question_reports[report_id].update(updates)
+            self.question_reports[report_id]["updated_at"] = datetime.now().isoformat()
+            return self.question_reports[report_id]
+        return None
 
     # Unread-badge read state (MIM — M5)
     async def get_read_state(self, user_id: str) -> Optional[Dict[str, Any]]:

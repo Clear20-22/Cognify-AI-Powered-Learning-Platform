@@ -3,6 +3,7 @@ import { ClockIcon } from "@heroicons/react/24/outline";
 import { apiService } from "../../services/apiService";
 import { formatCountdown, useQuizTimer } from "../../hooks/useQuizTimer";
 import { DIFFICULTY_STYLES } from "./format";
+import ReportQuestionButton from "./ReportQuestionButton";
 
 const SAVE_DELAY_MS = 800;
 
@@ -143,6 +144,7 @@ function QuizTake({ attempt, onFinished }) {
                   );
                 })}
               </div>
+              <ReportQuestionButton source="quiz" sourceId={attempt.quiz_id} questionId={q.id} className="mt-3" />
             </fieldset>
           </li>
         ))}

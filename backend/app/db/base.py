@@ -273,6 +273,19 @@ class IDataStore(ABC):
     @abstractmethod
     async def delete_quiz_attempts(self, filters: Dict[str, Any]) -> int: ...
 
+    # "Report a wrong question" (MIM — M6)
+    @abstractmethod
+    async def add_question_report(self, report_id: str, data: Dict[str, Any]) -> Dict[str, Any]: ...
+
+    @abstractmethod
+    async def get_question_report(self, report_id: str) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def list_question_reports(self, filters: Dict[str, Any], limit: int = 500) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def update_question_report(self, report_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]: ...
+
     # Unread-badge read state, one record per user (MIM — M5)
     @abstractmethod
     async def get_read_state(self, user_id: str) -> Optional[Dict[str, Any]]: ...
@@ -654,6 +667,19 @@ class MongoDataStore(BaseRepository, IDataStore):
     async def delete_quiz_attempts(self, filters: Dict) -> int:
         result = await self.db["course_quiz_attempts"].delete_many(filters)
         return result.deleted_count
+
+    # "Report a wrong question" (MIM — M6)
+    async def add_question_report(self, report_id: str, data: Dict) -> Dict:
+        return await self.create("question_reports", report_id, data)
+
+    async def get_question_report(self, report_id: str) -> Optional[Dict]:
+        return await self.get_by_id("question_reports", report_id)
+
+    async def list_question_reports(self, filters: Dict, limit: int = 500) -> List[Dict]:
+        return await self.list("question_reports", filters, limit)
+
+    async def update_question_report(self, report_id: str, updates: Dict) -> Optional[Dict]:
+        return await self.update("question_reports", report_id, updates)
 
     # Unread-badge read state (MIM — M5): one document per user, _id = user id.
     async def get_read_state(self, user_id: str) -> Optional[Dict]:
