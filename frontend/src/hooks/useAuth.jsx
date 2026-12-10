@@ -1,4 +1,5 @@
 import { useState, useEffect, createContext, useContext } from "react";
+import { apiService } from "../services/apiService";
 
 const AuthContext = createContext({});
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
@@ -34,7 +35,17 @@ export function AuthProvider({ children }) {
         const response = await fetch(`${API_URL}/api/auth/me`, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        if (response.status === 401 || response.status === 403) {
+        if (response.status === 401) {
+          // Share the one in-flight refresh with apiService so two refreshes never race (A5)
+          const newToken = await apiService.refreshAccessToken();
+          if (newToken) {
+            await refreshProfile(newToken, storedUser);
+            return;
+          }
+          window.dispatchEvent(new Event("cognify:session-expired"));
+          return;
+        }
+        if (response.status === 403) {
           window.dispatchEvent(new Event("cognify:session-expired"));
           return;
         }
@@ -139,6 +150,7 @@ export function AuthProvider({ children }) {
         headers: {
           "Content-Type": "application/json",
         },
+        credentials: "include",
         body: JSON.stringify({ email, password }),
       });
 
@@ -184,6 +196,7 @@ export function AuthProvider({ children }) {
     try {
       const response = await fetch(`${API_URL}/api/auth/google`, {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ credential }),
       });
@@ -207,16 +220,50 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const refreshSession = async () => {
+    try {
+      const newToken = await apiService.refreshAccessToken();
+      if (!newToken) return { error: { message: "Session expired" } };
+      return { error: null };
+    } catch {
+      return { error: { message: "Network error. Please try again." } };
+    }
+  };
+
   // Sign out
   const signOut = async () => {
     try {
+      await fetch(`${API_URL}/api/auth/logout`, {
+        method: "POST",
+        credentials: "include",
+      }).catch(() => {});
       setUser(null);
       localStorage.removeItem("user");
       localStorage.removeItem("access_token");
       return { error: null };
-    } catch (error) {
-      console.error("Error in signOut:", error);
-      return { error };
+    } catch {
+      return { error: { message: "Network error. Please try again." } };
+    }
+  };
+
+  const logoutEverywhere = async () => {
+    try {
+      // Goes through authenticatedFetch, so an expired access token is refreshed first
+      const response = await apiService.authenticatedFetch(
+        `${API_URL}/api/auth/logout-everywhere`,
+        { method: "POST" },
+      );
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        return { error: { message: getErrorMessage(data, "Could not log out everywhere") } };
+      }
+      // Clear local state only once the server has really revoked the sessions
+      setUser(null);
+      localStorage.removeItem("user");
+      localStorage.removeItem("access_token");
+      return { error: null };
+    } catch {
+      return { error: { message: "Network error. Please try again." } };
     }
   };
 
@@ -367,6 +414,8 @@ export function AuthProvider({ children }) {
     signIn,
     signInWithGoogle,
     signOut,
+    refreshSession,
+    logoutEverywhere,
     signInAnonymously,
     getAuthHeader,
     updateProfile,

@@ -112,6 +112,12 @@ def test_google_signin_links_existing_email_and_replaces_password(test_client, m
 
     linked = test_client.post("/api/auth/google", json={"credential": "x" * 64})
     assert linked.status_code == 200
+    # A5 + A7: the linked account's token carries the bumped token_version,
+    # and Google sign-in opens a refresh session too.
+    linked_headers = {"Authorization": f"Bearer {linked.json()['access_token']}"}
+    assert test_client.get("/api/auth/me", headers=linked_headers).status_code == 200
+    assert user_service_module.get_settings().REFRESH_COOKIE_NAME in linked.cookies
+    assert test_client.post("/api/auth/refresh").status_code == 200
 
     password_login = test_client.post(
         "/api/auth/signin",
