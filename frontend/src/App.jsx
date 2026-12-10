@@ -13,6 +13,8 @@ import AuthModal from "./components/AuthModal";
 import Courses from "./components/Courses";
 import CourseDetail from "./components/CourseDetail";
 import ProfileSettings from "./components/ProfileSettings";
+import Settings from "./components/Settings";
+import EmailAction from "./components/EmailAction";
 import AdminUsers from "./components/AdminUsers";
 import Assignments from "./components/Assignments";
 import Classrooms from "./components/Classrooms";
@@ -229,7 +231,19 @@ function AppContent() {
             )
           }
         />
+        <Route path="/verify-email" element={<EmailAction />} />
+        <Route path="/reset-password" element={<EmailAction />} />
         {/* Masum: each live page enforces its account role. */}
+        <Route
+          path="/settings"
+          element={
+            user ? (
+              <Settings onNavigate={handleNavigate} />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
         <Route path="/live" element={user ? <LiveQuiz /> : <Navigate to="/" replace />} />
         <Route path="/live/host" element={user ? <LiveQuizHost /> : <Navigate to="/" replace />} />
         <Route

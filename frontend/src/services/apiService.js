@@ -1019,12 +1019,11 @@ class ApiService {
     }
   }
 
-  getDocumentFileUrl(docId, userId) {
-    console.log('🔍 getDocumentFileUrl - docId:', docId, 'userId:', userId);
-    // Always include user_id in the URL for reliability
-    const url = `${this.baseURL}/api/documents/${docId}/file?user_id=${userId}`;
-    console.log('📎 PDF URL:', url);
-    return url;
+  getDocumentFileUrl(docId) {
+    // The PDF is opened in an iframe, which cannot send headers, so the token goes in the URL.
+    const token = localStorage.getItem('access_token');
+    const query = token && token !== 'demo-token' ? `?token=${encodeURIComponent(token)}` : '';
+    return `${this.baseURL}/api/documents/${docId}/file${query}`;
   }
 
   async submitQuiz(docId, userId, questions, userAnswers) {
