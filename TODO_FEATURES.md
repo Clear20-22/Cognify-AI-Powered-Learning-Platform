@@ -61,6 +61,7 @@
 
 ### Auth / Admin
 - [x] Password reset by email link + email verification on signup `W1, W2` *(A1)*
+- [x] Sign in with Google `W7` *(A7)*
 - [x] Short access tokens, httpOnly refresh cookies, and log out everywhere `W5` *(A5)*
 - [x] Institution admin panel with departments, CSV student import, and report `A8` *(Later/B2B)*
 - [x] Admin: view all users, deactivate/reactivate accounts `FR-AUTH-09` *(Admin page `/admin`, admins only; also change roles)*

@@ -7,6 +7,7 @@ import logging
 import smtplib
 import asyncio
 from email.message import EmailMessage
+from secrets import token_urlsafe
 from typing import Optional, Dict, Any, List
 from datetime import datetime, timedelta
 from app.core.config import get_settings
@@ -20,6 +21,13 @@ from app.core.security import (
 from app.core.utils import generate_uuid, sanitize_dict
 from app.db.base import MongoDataStore
 from app.models.user import UserRole
+
+try:
+    from google.auth.transport import requests as google_requests
+    from google.oauth2 import id_token as google_id_token
+except ImportError:
+    google_requests = None
+    google_id_token = None
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +104,96 @@ class UserService:
 
     def __init__(self, data_store: MongoDataStore):
         self.data_store = data_store
+
+    async def authenticate_google(self, credential: str) -> Dict[str, Any]:
+        """Verify a Google ID token and create or sign in to a Cognify account (A7)."""
+        settings = get_settings()
+        if not settings.GOOGLE_CLIENT_ID:
+            raise ValueError("Google sign-in is not configured")
+        if google_id_token is None or google_requests is None:
+            raise RuntimeError("Google authentication dependency is not installed")
+
+        try:
+            claims = await asyncio.to_thread(
+                google_id_token.verify_oauth2_token,
+                credential,
+                google_requests.Request(),
+                settings.GOOGLE_CLIENT_ID,
+            )
+        except Exception as exc:
+            logger.warning("Google ID token verification failed")
+            raise ValueError("Invalid Google credential") from exc
+
+        if claims.get("email_verified") is not True:
+            raise ValueError("Google account email is not verified")
+
+        raw_email = claims.get("email")
+        google_subject = claims.get("sub")
+        if not isinstance(raw_email, str) or not raw_email.strip():
+            raise ValueError("Google credential did not include an email")
+        if not isinstance(google_subject, str) or not google_subject:
+            raise ValueError("Google credential did not include a subject")
+        email = raw_email.strip().lower()
+        full_name = str(claims.get("name") or email.split("@")[0]).strip()
+        user = await self.data_store.get_user_by_email(email)
+        user_id = str(user.get("id") or user.get("_id")) if user else None
+
+        if not user:
+            user_id = f"user_{generate_uuid()}"
+            role = UserRole.ADMIN if email in _admin_emails() else UserRole.STUDENT
+            user_data = {
+                "email": email,
+                "full_name": full_name[:100],
+                "hashed_password": hash_password(token_urlsafe(48)),
+                "role": role.value,
+                "created_at": datetime.now().isoformat(),
+                "is_active": True,
+                "auth_provider": "google",
+                "google_subject": claims.get("sub"),
+                "email_verified": True,
+                "preferences": {},
+                "learning_stats": {},
+            }
+            user = await self.data_store.add_user(user_id, user_data)
+        elif not user.get("is_active", True):
+            raise AccountDisabledError("This account has been deactivated. Contact an administrator.")
+        else:
+            stored_subject = user.get("google_subject")
+            if stored_subject and stored_subject != google_subject:
+                raise ValueError("Google account does not match this Cognify account")
+            if not stored_subject:
+                # Link only after Google verified the email. Replace the password
+                # so an attacker who previously registered this email cannot retain access.
+                await self.data_store.update_user(
+                    user_id,
+                    {
+                        "auth_provider": "google",
+                        "google_subject": google_subject,
+                        "hashed_password": hash_password(token_urlsafe(48)),
+                        "email_verified": True,
+                        "refresh_token_hash": None,
+                        "refresh_token_expires_at": None,
+                        "refresh_sessions": [],
+                        "token_version": int(user.get("token_version", 0)) + 1,
+                    },
+                )
+                user = await self.data_store.get_user(user_id) or user
+
+        user_id = str(user.get("id") or user.get("_id"))
+        role = get_user_role(user)
+        if email in _admin_emails() and role != UserRole.ADMIN:
+            role = UserRole.ADMIN
+            user = await self.data_store.update_user(user_id, {"role": role.value}) or user
+        # Carry the current token_version (linking just bumped it) and open a refresh session (A5)
+        access_token = self._build_token(user_id, email, role, int(user.get("token_version", 0)))
+        refresh_token = await self.issue_refresh_token(user_id)
+        return {
+            "success": True,
+            "user": self._safe(user),
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "token_type": "bearer",
+        }
 
     async def _send_email(self, recipient: str, subject: str, body: str) -> None:
         """Send an email through the configured SMTP server."""

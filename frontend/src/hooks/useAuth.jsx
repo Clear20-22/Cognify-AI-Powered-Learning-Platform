@@ -192,6 +192,34 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const signInWithGoogle = async (credential) => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/google`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credential }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        return { user: null, error: { message: getErrorMessage(data, "Google sign-in failed") } };
+      }
+      const userData = {
+        id: data.user_id,
+        email: data.email,
+        name: data.full_name,
+        role: data.role,
+        createdAt: data.created_at,
+      };
+      setUser(userData);
+      localStorage.setItem("user", JSON.stringify(userData));
+      localStorage.setItem("access_token", data.access_token);
+      return { user: userData, error: null };
+    } catch {
+      return { user: null, error: { message: "Network error. Please try again." } };
+    }
+  };
+
   const refreshSession = async () => {
     try {
       const newToken = await apiService.refreshAccessToken();
@@ -384,6 +412,7 @@ export function AuthProvider({ children }) {
     isDemo,
     signUp,
     signIn,
+    signInWithGoogle,
     signOut,
     refreshSession,
     logoutEverywhere,
