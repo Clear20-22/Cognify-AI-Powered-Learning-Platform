@@ -35,5 +35,8 @@ backend/__pycache__/
 *.sln
 *.sw?
 
+# local run logs (make run)
+.run/
+
 # python run.py virtual environment
 .venv/
