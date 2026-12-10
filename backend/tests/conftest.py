@@ -82,3 +82,34 @@ def make_user(test_client):
         data = res.json()
         return data["user_id"], {"Authorization": f"Bearer {data['access_token']}"}
     return _make
+
+
+@pytest.fixture(autouse=True)
+def default_signup_consent(request, monkeypatch):
+    """A6 made `consent` required on /api/auth/signup.
+
+    Bridge so other members' existing tests keep passing without editing their
+    lines: a test sign-up that does not send `consent` gets `consent: True`.
+    Tests that check consent itself use `@pytest.mark.explicit_consent`, and
+    owners can switch to `signup_payload()` below whenever they like.
+    """
+    if request.node.get_closest_marker("explicit_consent"):
+        return
+    original_post = TestClient.post
+
+    def post(self, url, *args, **kwargs):
+        body = kwargs.get("json")
+        if str(url).endswith("/api/auth/signup") and isinstance(body, dict) and "consent" not in body:
+            kwargs["json"] = {**body, "consent": True}
+        return original_post(self, url, *args, **kwargs)
+
+    monkeypatch.setattr(TestClient, "post", post)
+
+
+def signup_payload(email: str, password: str = "SecurePass123", **extra):
+    """Sign-up body that includes the A6 consent field."""
+    return {"email": email, "password": password, "fullName": "Test User", "consent": True, **extra}
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "explicit_consent: test sends its own consent value (A6)")

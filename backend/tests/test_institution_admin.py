@@ -8,7 +8,7 @@ PASSWORD = "SecurePass123"
 def signup(client, email, role="student"):
     return client.post(
         "/api/auth/signup",
-        json={"email": email, "password": PASSWORD, "fullName": "Institution User", "role": role},
+        json={"email": email, "password": PASSWORD, "fullName": "Institution User", "role": role, "consent": True},
     )
 
 

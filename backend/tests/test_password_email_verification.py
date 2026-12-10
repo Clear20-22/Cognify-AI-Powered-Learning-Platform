@@ -27,7 +27,7 @@ def token_from_email(sent_email):
 def test_signup_issues_verification_email(test_client, sent_emails):
     response = test_client.post(
         "/api/auth/signup",
-        json={"email": "verify@test.com", "password": PASSWORD, "fullName": "Verify User"},
+        json={"email": "verify@test.com", "password": PASSWORD, "fullName": "Verify User", "consent": True},
     )
     assert response.status_code == 200
     assert len(sent_emails) == 1
@@ -38,7 +38,7 @@ def test_signup_issues_verification_email(test_client, sent_emails):
 def test_email_verification_token_verifies_account(test_client, sent_emails):
     test_client.post(
         "/api/auth/signup",
-        json={"email": "verified@test.com", "password": PASSWORD, "fullName": "Verified User"},
+        json={"email": "verified@test.com", "password": PASSWORD, "fullName": "Verified User", "consent": True},
     )
     token = token_from_email(sent_emails[0])
 
@@ -72,7 +72,7 @@ def test_password_reset_request_does_not_reveal_unknown_email(test_client, sent_
 def test_password_reset_changes_password(test_client, sent_emails):
     test_client.post(
         "/api/auth/signup",
-        json={"email": "reset@test.com", "password": PASSWORD, "fullName": "Reset User"},
+        json={"email": "reset@test.com", "password": PASSWORD, "fullName": "Reset User", "consent": True},
     )
     test_client.post(
         "/api/auth/password-reset/request",
@@ -119,3 +119,19 @@ def test_new_email_action_routes_are_rate_limited(test_client, monkeypatch):
         json={"email": "rate-limit@test.com"},
     )
     assert blocked.status_code == 429
+
+
+def test_password_reset_ends_existing_sessions(test_client, sent_emails):
+    signup = test_client.post(
+        "/api/auth/signup",
+        json={"email": "reset-sessions@test.com", "password": PASSWORD, "fullName": "Reset User"},
+    )
+    old_token = signup.json()["access_token"]
+    test_client.post("/api/auth/password-reset/request", json={"email": "reset-sessions@test.com"})
+    reset_email = next(email for email in sent_emails if "Reset" in email["subject"])
+    test_client.post(
+        "/api/auth/password-reset/confirm",
+        json={"token": token_from_email(reset_email), "new_password": "NewSecure456"},
+    )
+    me = test_client.get("/api/auth/me", headers={"Authorization": f"Bearer {old_token}"})
+    assert me.status_code == 401
