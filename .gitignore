@@ -34,3 +34,6 @@ backend/__pycache__/
 *.njsproj
 *.sln
 *.sw?
+
+# local run logs (make run)
+.run/
