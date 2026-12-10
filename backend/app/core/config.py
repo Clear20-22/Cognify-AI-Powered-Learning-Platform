@@ -3,6 +3,7 @@ Core Configuration Settings
 Centralized configuration using Pydantic Settings
 """
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import List, Optional
 import os
@@ -47,6 +48,7 @@ class Settings(BaseSettings):
     REFRESH_COOKIE_NAME: str = "cognify_refresh"
     REFRESH_COOKIE_SECURE: bool = False
     REFRESH_COOKIE_SAMESITE: str = "lax"
+    CONSENT_VERSION: str = "2026-12-09"
 
     # Access Control (RBAC)
     # Comma-separated emails that are granted the admin role on sign-up/sign-in.
@@ -62,6 +64,7 @@ class Settings(BaseSettings):
     AUTH_RATE_LIMIT_WINDOW_MINUTES: int = 10
     SIGNIN_FAILED_PER_IP: int = 30
     SIGNUP_PER_IP: int = 50
+    GOOGLE_CLIENT_ID: str = ""
 
     # Email verification and password reset (A1)
     EMAIL_VERIFICATION_REQUIRED: bool = False
@@ -90,6 +93,15 @@ class Settings(BaseSettings):
     OCR_DPI: int = 250
     OCR_PAGE_TIMEOUT_SECONDS: int = 60
     OCR_MAX_PAGES: int = 100  # pages OCR-ed per document, to bound processing time
+
+    # Payment provider sandbox credentials (R1).
+    BKASH_SANDBOX_USERNAME: Optional[str] = None
+    BKASH_SANDBOX_PASSWORD: Optional[SecretStr] = None
+    BKASH_SANDBOX_APP_KEY: Optional[SecretStr] = None
+    BKASH_SANDBOX_APP_SECRET: Optional[SecretStr] = None
+    SSLCOMMERZ_SANDBOX_STORE_ID: Optional[str] = None
+    SSLCOMMERZ_SANDBOX_STORE_PASSWORD: Optional[SecretStr] = None
+    PAYMENT_CALLBACK_BASE_URL: Optional[str] = None
 
     # AI Service Settings
     GROQ_API_KEY: Optional[str] = None

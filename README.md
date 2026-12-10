@@ -10,7 +10,7 @@
 ![Groq](https://img.shields.io/badge/Groq_AI-F05032?style=for-the-badge&logo=git&logoColor=white)
 ![Gemini](https://img.shields.io/badge/Google_Gemini-4285F4?style=for-the-badge&logo=google&logoColor=white)
 
-**Cognify** is a modern, full-stack AI-driven educational platform built with **FastAPI**, **React 19**, and **Enterprise Design Patterns**. It provides students with intelligent AI tutoring, adaptive multi-language exam generation, PDF/PPTX study document extraction and performance analytics, and gives teachers classrooms, assignments, live quizzes and a dashboard.
+**Cognify** is a full-stack AI learning platform (FastAPI + React 19 + MongoDB). Students upload their own lecture slides, take AI practice exams, see their weak topics and study them with an AI that cites their documents. Teachers get courses, classrooms, assignments, timed quizzes, live quizzes and a dashboard; institutions get an admin panel.
 
 </div>
 
@@ -18,22 +18,35 @@
 
 ## 📖 About The Project
 
-Cognify transforms standard studying into an interactive, personalized learning journey:
-- **Intelligent AI Tutoring**: Engage in context-aware Q&A sessions backed by primary (`Groq`) and fallback (`Gemini`) LLM engines.
-- **Persistent Chat Sessions & History**: Every tutoring conversation is saved, reloadable by session, and browsable from a unified History view alongside past exams.
-- **Adaptive Practice Exams**: Generate multi-choice quizzes instantly on any topic, at any difficulty level, currently in **English** and **Bangla** (more languages coming soon).
-- **Document Content Extractor**: Upload PDF notes or PPTX slide decks to extract text and generate instant study summaries and quizzes.
-- **Document-Based Quizzes with Scoring**: Take quizzes generated from your uploaded documents, submit answers, and get scored results that are saved for review.
-- **Performance Analytics**: Track quiz accuracy and learning progress with visual charts.
-- **Study Patterns & Streak Tracking**: Visualize daily activity, current and longest study streaks, most active day, and average activity per day to build consistent habits.
-- **Exam Progress Tracking**: Record and revisit exam progress and past attempts per user.
-- **Saved Notes with Topics & Search**: Save AI answers as notes, tag them with a topic, filter by topic and search by title, content, topic or tag.
-- **Roles & Accounts**: Student, Teacher and Admin roles with role-based access. Users can edit their profile and change their password; admins can list, deactivate and reactivate accounts.
-- **Classrooms**: Anyone can create a classroom (and teaches it) and share its join code. Students join with the code and see the class people, announcements and assignments.
-- **Assignments**: Teachers create assignments with a deadline, max marks and supporting files. Students submit text or a file before the deadline (late submissions only if allowed). Teachers grade with marks and feedback; students see their result.
-- **Teacher Dashboard**: One page with the teacher's own assignments, submissions awaiting review, late work, average scores, per-student progress and recent submissions.
-- **Live Quizzes**: Teachers host a real-time quiz room over WebSockets. Students join with a room code, answer timed questions and watch the live leaderboard.
-- **Zero-Downtime Resilience**: Features automatic failover chains and offline in-memory demo modes, allowing the platform to run seamlessly even without external API keys or a local database server.
+### For students
+- **AI tutor** — chat sessions saved per user, step-by-step explanations, Groq with Gemini fallback, an "AI may be inaccurate" notice, 30 s timeout with retry, and daily usage limits (free vs Pro).
+- **Document assistant** — upload PDF/PPTX (scanned pages via **OCR, Bangla + English**); get a summary, important topics, revision notes, MCQs, and **document Q&A with page citations**.
+- **AI practice exams** — any topic, difficulty and length (1–20), validated questions, maths rendered with LaTeX, in English or Bangla.
+- **Teacher quizzes** — countdown timer with auto-submit, start/end window, randomized order, attempt limit, "report a wrong question".
+- **Analytics** — scores by course, averages, topic-wise accuracy, weak areas (< 60 % with ≥ 5 answers), progress charts and study streaks.
+- **Courses & classrooms** — browse, search, enroll/un-enroll, join classrooms by code, see announcements.
+- **Assignments** — submit text or a file (20 MB), resubmit before the deadline, see marks and feedback.
+- **Notes** — topic tags, keyword search, save AI answers as notes.
+- **Live quizzes** — join with a 6-character room code, live leaderboard, reconnect keeps your score.
+- **Notifications** — real-time alerts for new quizzes, assignments and released marks; unread badges stored on the server.
+
+### For teachers
+- Create and manage **courses** (materials, roster), **classrooms** and **assignments** (deadline, late rule, grading with feedback).
+- Author **MCQ quizzes** with topic and difficulty per question, publish windows and attempt limits.
+- Host **live quizzes** over WebSockets.
+- **Teacher dashboard** — own assignments, submissions awaiting review, class averages, per-student progress.
+
+### Accounts, admin and institutions
+- Student / Teacher / Admin roles (RBAC). Teacher accounts need admin approval or an invite code.
+- Email verification, password reset by email, strong password policy, **Sign in with Google**.
+- 15-minute access tokens + httpOnly refresh cookie, **log out everywhere**.
+- Consent to Privacy Policy and Terms, **data export** and **account delete**.
+- Admin page (users, approvals, activate/deactivate) and **institution admin panel** (departments, CSV bulk student import, report).
+
+### Experience
+- **Bangla / English UI**, first-run onboarding tour, settings page, sectioned sidebar, responsive layout.
+- **Pro plan** page with sandbox subscription checkout (bKash / SSLCommerz).
+- In-memory demo mode: the app runs without a database or API keys.
 
 ---
 
@@ -135,18 +148,15 @@ Cognify-AI-Powered-Learning-Platform/
 
 ## 🛠️ Tech Stack
 
-### **Backend (`/backend`)**
-* **Framework**: [FastAPI](https://fastapi.tiangolo.com/) (ASGI via `uvicorn`)
-* **AI Integration**: Groq SDK (`groq`), Google Generative AI (`google-generativeai`)
-* **Database**: MongoDB (via `motor` async driver) + In-Memory Fallback Store
-* **Document Extraction**: `pdfplumber`, `python-pptx`
-* **Security & Auth**: OAuth2 Password Flow, JWT (`python-jose`), Password Hashing (`passlib[bcrypt]`)
-
-### **Frontend (`/frontend`)**
-* **Framework**: React 19 bootstrapped with [Vite](https://vitejs.dev/)
-* **Styling**: TailwindCSS v4 & `@heroicons/react`
-* **Routing**: React Router DOM v7
-* **State Management**: Custom React Hooks & DTO Adapters
+| Layer | Technology |
+|---|---|
+| Frontend | React 19, Vite 7, React Router 7, Tailwind CSS 4, i18next, Sentry |
+| Backend | Python, FastAPI (Uvicorn), Pydantic 2, WebSockets |
+| Database | MongoDB Atlas (Motor) + GridFS for files; in-memory fallback store |
+| AI | Groq (primary) and Google Gemini behind a provider layer |
+| Documents | pdfplumber, python-pptx, Tesseract OCR |
+| Auth | JWT + httpOnly refresh cookie, bcrypt, Google Sign-In |
+| Quality & ops | pytest (240+ tests), ESLint, GitHub Actions CI, branch protection, Sentry, Docker, Render (backend), Vercel (frontend) |
 
 ---
 
@@ -262,19 +272,16 @@ Cognify incorporates **12 software design patterns** for enterprise maintainabil
 
 ## 🔒 Security & OWASP Hardening
 
-Cognify incorporates enterprise-grade security features out of the box:
-
-- **Password Hashing**: Bcrypt password hashing (`passlib[bcrypt]`).
-- **JWT Authorization**: OAuth2 Password bearer token handling (`python-jose`).
-- **Role-Based Access Control**: `require_role(...)` dependency; forbidden actions return `403`. Teachers can only manage their own assignments and classrooms.
-- **Login Lockout**: 5 failed sign-ins lock the account for 10 minutes (`LOGIN_LOCKOUT_MINUTES`).
-- **Password Policy**: at least 8 characters with an uppercase letter, a lowercase letter and a digit (FR-AUTH-03), checked on sign-up and password change.
-- **NoSQL Injection Guard**: free-form user data (profile preferences) rejects keys starting with `$` or containing `.` (`reject_mongo_operators`).
-- **Path Traversal Defense**: Strict filename sanitization (`Path(file.filename).name`) on file uploads.
-- **OWASP Security Response Headers**: Automatically sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `X-XSS-Protection: 1; mode=block`, and `Strict-Transport-Security`.
-- **Upload Limits**:
-  - Study documents: `.pdf`, `.pptx`, max **50 MB** (`document_service.py`).
-  - Assignment files: PDF, DOCX, PPTX, ZIP, PNG, JPG, TXT, max **20 MB** each, and the file content must match its extension (`assignment_service.py`).
+- **Passwords**: bcrypt hashing; at least 8 characters with upper case, lower case and a digit.
+- **Tokens**: 15-minute JWT access token, rotating refresh token in an httpOnly cookie, `token_version` to revoke all sessions (log out everywhere, password change, account delete).
+- **RBAC**: `require_role(...)` on every protected endpoint; forbidden → `403`.
+- **Brute force**: 5 failed sign-ins lock the account for 10 minutes, plus per-IP rate limits on sign-in and sign-up.
+- **Accounts**: email verification, teacher approval, Google Sign-In, consent, data export, account delete.
+- **NoSQL injection guard**: free-form data rejects keys starting with `$` or containing `.`.
+- **Uploads**: documents `.pdf`/`.pptx` up to `DOCUMENT_MAX_UPLOAD_MB` (default 50 MB); assignment files (PDF, DOCX, PPTX, ZIP, PNG, JPG, TXT) up to 20 MB with content matching the extension; filenames sanitized.
+- **AI limits**: per-user rate limit and daily quota (free vs Pro).
+- **Headers**: `X-Content-Type-Options`, `X-Frame-Options`, `X-XSS-Protection`, `Strict-Transport-Security`; CORS limited to the frontend origin.
+- **Monitoring**: Sentry on backend and frontend (enabled when `SENTRY_DSN` is set).
 
 ---
 
@@ -299,6 +306,27 @@ To build frontend production assets:
 cd frontend
 npm run build
 ```
+
+---
+
+## 🌐 Deployment
+
+- **Backend**: Render Blueprint from `render.yaml` (Docker). Set `MONGODB_URI`, `CORS_ORIGINS`, `GROQ_API_KEY`, `REFRESH_COOKIE_SECURE=true` and `REFRESH_COOKIE_SAMESITE=none` in the dashboard. Keep one instance until Redis is added.
+- **Frontend**: Vercel, with `VITE_API_URL` pointing to the backend HTTPS URL (sockets use `wss://`).
+
+---
+
+## 👥 Team — SimpleBrains (CSE-4113)
+
+| Member | Main contribution |
+|---|---|
+| Md. Akram Khan | Accounts & security, RBAC, admin & institutions, assignments, notes, teacher dashboard |
+| Jubayer Ahmed Sojib | AI tutor, documents, OCR, citations, usage limits, monitoring, repository setup |
+| Suraya Jannat Mim | Practice exams, teacher quizzes, analytics, classrooms, dashboard, Bangla/English UI, onboarding |
+| Arik Islam | Courses, payments (sandbox) |
+| N. M Rashidujjaman Masum | Live quizzes, real-time notifications, deployment |
+
+See [Instructions_for_Agent_and_Developers.md](Instructions_for_Agent_and_Developers.md) for how to contribute and the open work list.
 
 ---
 

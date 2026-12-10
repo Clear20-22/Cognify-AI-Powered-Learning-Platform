@@ -13,6 +13,8 @@ import AuthModal from "./components/AuthModal";
 import Courses from "./components/Courses";
 import CourseDetail from "./components/CourseDetail";
 import ProfileSettings from "./components/ProfileSettings";
+import PolicyPage from "./components/PolicyPage";
+import ConsentPrompt from "./components/ConsentPrompt";
 import Settings from "./components/Settings";
 import EmailAction from "./components/EmailAction";
 import AdminUsers from "./components/AdminUsers";
@@ -231,6 +233,8 @@ function AppContent() {
             )
           }
         />
+        <Route path="/privacy-policy" element={<PolicyPage />} />
+        <Route path="/terms" element={<PolicyPage />} />
         <Route path="/verify-email" element={<EmailAction />} />
         <Route path="/reset-password" element={<EmailAction />} />
         {/* Masum: each live page enforces its account role. */}
@@ -319,6 +323,8 @@ function App() {
       {/* Sidebar unread badges (chat replies, classroom announcements) */}
       <UnreadBadgesProvider>
         <AppContent />
+        {/* Admin-created accounts accept the policy at first sign-in (A6) */}
+        <ConsentPrompt />
       </UnreadBadgesProvider>
     </AuthProvider>
   );

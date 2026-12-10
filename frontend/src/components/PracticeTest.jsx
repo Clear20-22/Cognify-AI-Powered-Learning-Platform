@@ -4,6 +4,8 @@ import { apiService } from "../services/apiService.js";
 import Avatar from "./Avatar";
 import Sidebar from "./Sidebar";
 import ReportQuestionButton from "./quizzes/ReportQuestionButton";
+
+import MathText from "./MathText";
 import {
   SparklesIcon,
   AcademicCapIcon,
@@ -1112,7 +1114,7 @@ function PracticeTest({ onNavigate }) {
                   <div className="mb-6">
                     {activeExam.questions[currentQuestion].question ? (
                       <h4 className="text-xl font-bold text-gray-900 leading-relaxed">
-                        {activeExam.questions[currentQuestion].question}
+                        <MathText text={activeExam.questions[currentQuestion].question} />
                       </h4>
                     ) : (
                       <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
@@ -1159,7 +1161,7 @@ function PracticeTest({ onNavigate }) {
                                 {optionLetter}
                               </span>
                               <span className="flex-1 text-gray-800 pt-1">
-                                {option}
+                                <MathText text={option} />
                               </span>
                             </div>
                           </button>
@@ -1317,7 +1319,7 @@ function PracticeTest({ onNavigate }) {
                       )}
                     </div>
 
-                    <p className="text-gray-700 mb-4">{result.question}</p>
+                    <p className="text-gray-700 mb-4"><MathText text={result.question} /></p>
 
                     {/* Show all options for reference */}
                     {options.length > 0 && (
@@ -1327,7 +1329,7 @@ function PracticeTest({ onNavigate }) {
                             <span className="font-semibold">
                               {String.fromCharCode(65 + optIdx)}:
                             </span>{" "}
-                            {option}
+                            <MathText text={option} />
                           </div>
                         ))}
                       </div>
@@ -1352,8 +1354,8 @@ function PracticeTest({ onNavigate }) {
                               <span className="font-semibold">
                                 {result.your_answer}:
                               </span>{" "}
-                              {result.your_answer_text ||
-                                getAnswerText(result.your_answer, options)}
+                              <MathText text={result.your_answer_text ||
+                                getAnswerText(result.your_answer, options)} />
                             </>
                           ) : (
                             "Not answered"
@@ -1370,8 +1372,8 @@ function PracticeTest({ onNavigate }) {
                             <span className="font-semibold">
                               {result.correct_answer}:
                             </span>{" "}
-                            {result.correct_answer_text ||
-                              getAnswerText(result.correct_answer, options)}
+                            <MathText text={result.correct_answer_text ||
+                              getAnswerText(result.correct_answer, options)} />
                           </p>
                         </div>
                       )}
@@ -1383,7 +1385,7 @@ function PracticeTest({ onNavigate }) {
                           💡 Explanation
                         </p>
                         <p className="text-gray-700 text-sm">
-                          {result.explanation}
+                          <MathText text={result.explanation} />
                         </p>
                       </div>
                     )}

@@ -7,6 +7,7 @@ import logging
 import smtplib
 import asyncio
 from email.message import EmailMessage
+from secrets import token_urlsafe
 from typing import Optional, Dict, Any, List
 from datetime import datetime, timedelta
 from app.core.config import get_settings
@@ -20,6 +21,13 @@ from app.core.security import (
 from app.core.utils import generate_uuid, sanitize_dict
 from app.db.base import MongoDataStore
 from app.models.user import UserRole
+
+try:
+    from google.auth.transport import requests as google_requests
+    from google.oauth2 import id_token as google_id_token
+except ImportError:
+    google_requests = None
+    google_id_token = None
 
 logger = logging.getLogger(__name__)
 
@@ -91,11 +99,121 @@ def _parse_time(value: Optional[str]) -> Optional[datetime]:
         return None
 
 
+def _json_safe(value: Any) -> Any:
+    """Convert Mongo/ObjectId/datetime values into JSON-safe export values."""
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, tuple):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, (datetime,)):
+        return value.isoformat()
+    if isinstance(value, (bytes, bytearray)):
+        return None
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
+
+
 class UserService:
     """Service for handling user operations."""
 
     def __init__(self, data_store: MongoDataStore):
         self.data_store = data_store
+
+    async def authenticate_google(self, credential: str) -> Dict[str, Any]:
+        """Verify a Google ID token and create or sign in to a Cognify account (A7)."""
+        settings = get_settings()
+        if not settings.GOOGLE_CLIENT_ID:
+            raise ValueError("Google sign-in is not configured")
+        if google_id_token is None or google_requests is None:
+            raise RuntimeError("Google authentication dependency is not installed")
+
+        try:
+            claims = await asyncio.to_thread(
+                google_id_token.verify_oauth2_token,
+                credential,
+                google_requests.Request(),
+                settings.GOOGLE_CLIENT_ID,
+            )
+        except Exception as exc:
+            logger.warning("Google ID token verification failed")
+            raise ValueError("Invalid Google credential") from exc
+
+        if claims.get("email_verified") is not True:
+            raise ValueError("Google account email is not verified")
+
+        raw_email = claims.get("email")
+        google_subject = claims.get("sub")
+        if not isinstance(raw_email, str) or not raw_email.strip():
+            raise ValueError("Google credential did not include an email")
+        if not isinstance(google_subject, str) or not google_subject:
+            raise ValueError("Google credential did not include a subject")
+        email = raw_email.strip().lower()
+        full_name = str(claims.get("name") or email.split("@")[0]).strip()
+        user = await self.data_store.get_user_by_email(email)
+        user_id = str(user.get("id") or user.get("_id")) if user else None
+
+        if not user:
+            user_id = f"user_{generate_uuid()}"
+            role = UserRole.ADMIN if email in _admin_emails() else UserRole.STUDENT
+            user_data = {
+                "email": email,
+                "full_name": full_name[:100],
+                "hashed_password": hash_password(token_urlsafe(48)),
+                "role": role.value,
+                "created_at": datetime.now().isoformat(),
+                "is_active": True,
+                "auth_provider": "google",
+                "google_subject": claims.get("sub"),
+                "email_verified": True,
+                # Google sign-up skips the consent checkbox, so ask at first sign-in (A6)
+                "consent": False,
+                "consent_source": "google",
+                "preferences": {},
+                "learning_stats": {},
+            }
+            user = await self.data_store.add_user(user_id, user_data)
+        elif not user.get("is_active", True):
+            raise AccountDisabledError("This account has been deactivated. Contact an administrator.")
+        else:
+            stored_subject = user.get("google_subject")
+            if stored_subject and stored_subject != google_subject:
+                raise ValueError("Google account does not match this Cognify account")
+            if not stored_subject:
+                # Link only after Google verified the email. Replace the password
+                # so an attacker who previously registered this email cannot retain access.
+                await self.data_store.update_user(
+                    user_id,
+                    {
+                        "auth_provider": "google",
+                        "google_subject": google_subject,
+                        "hashed_password": hash_password(token_urlsafe(48)),
+                        "email_verified": True,
+                        "refresh_token_hash": None,
+                        "refresh_token_expires_at": None,
+                        "refresh_sessions": [],
+                        "token_version": int(user.get("token_version", 0)) + 1,
+                    },
+                )
+                user = await self.data_store.get_user(user_id) or user
+
+        user_id = str(user.get("id") or user.get("_id"))
+        role = get_user_role(user)
+        if email in _admin_emails() and role != UserRole.ADMIN:
+            role = UserRole.ADMIN
+            user = await self.data_store.update_user(user_id, {"role": role.value}) or user
+        # Carry the current token_version (linking just bumped it) and open a refresh session (A5)
+        access_token = self._build_token(user_id, email, role, int(user.get("token_version", 0)))
+        refresh_token = await self.issue_refresh_token(user_id)
+        return {
+            "success": True,
+            "user": self._safe(user),
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "token_type": "bearer",
+        }
 
     async def _send_email(self, recipient: str, subject: str, body: str) -> None:
         """Send an email through the configured SMTP server."""
@@ -246,6 +364,84 @@ class UserService:
         safe_user = sanitize_dict(user, exclude_keys=PRIVATE_USER_FIELDS)
         safe_user["role"] = get_user_role(user).value
         return safe_user
+
+    async def delete_account(self, user_id: str, password: str) -> bool:
+        """Deactivate and scrub the authenticated user's account (A6)."""
+        user = await self.data_store.get_user(user_id)
+        if not user:
+            return False
+        hashed_password = user.get("hashed_password") or user.get("password", "")
+        if not verify_password(password, hashed_password):
+            raise ValueError("Password is incorrect")
+
+        # Teacher-owned courses and classrooms hold other people's work, so they are
+        # not deleted silently; the owner must delete or hand them over first.
+        owned_courses = [
+            c for c in await self.data_store.list_courses(limit=10000)
+            if c.get("owner_id") == user_id
+        ]
+        owned_classrooms = await self.data_store.list_classrooms({"teacher_id": user_id}, limit=10000)
+        if owned_courses or owned_classrooms:
+            raise ValueError(
+                f"You still own {len(owned_courses)} course(s) and {len(owned_classrooms)} classroom(s). "
+                "Delete them or ask an admin to transfer them before deleting your account."
+            )
+
+        # Remove the user from every course and classroom they joined
+        for course in await self.data_store.list_courses(limit=10000):
+            enrolled = course.get("enrolled_student_ids") or []
+            if user_id in enrolled:
+                await self.data_store.update_course(
+                    str(course.get("id") or course.get("_id")),
+                    {"enrolled_student_ids": [sid for sid in enrolled if sid != user_id]},
+                )
+        for classroom in await self.data_store.list_classrooms({}, limit=10000):
+            if user_id in (classroom.get("student_ids") or []):
+                await self.data_store.remove_classroom_student(
+                    str(classroom.get("id") or classroom.get("_id")), user_id
+                )
+
+        notes = await self.data_store.get_user_notes(user_id, limit=10000)
+        for note in notes:
+            await self.data_store.delete_note(str(note.get("id") or note.get("_id")))
+
+        if hasattr(self.data_store, "delete_chats_by_user"):
+            await self.data_store.delete_chats_by_user(user_id)
+
+        exams = await self.data_store.get_user_exams(user_id)
+        for exam in exams:
+            await self.data_store.delete_exam(str(exam.get("id") or exam.get("_id")))
+
+        documents = await self.data_store.list_documents(user_id, limit=10000)
+        for document in documents:
+            for file_key in ("gridfs_id", "file_id"):
+                file_id = document.get(file_key)
+                if file_id:
+                    await self.data_store.delete_document_file(str(file_id))
+            await self.data_store.delete_document(str(document.get("id") or document.get("_id")), user_id)
+
+        await self.data_store.delete_quiz_attempts({"user_id": user_id})
+        await self.data_store.delete_quiz_attempts({"student_id": user_id})
+        await self.data_store.delete_submissions({"user_id": user_id})
+        await self.data_store.delete_submissions({"student_id": user_id})
+        await self.data_store.delete_document_quiz_attempts_by_user(user_id)
+        await self.data_store.delete_ai_usage_by_user(user_id)
+
+        await self.data_store.update_user(
+            user_id,
+            {
+                "is_active": False,
+                "deleted_at": datetime.now().isoformat(),
+                "full_name": "Deleted User",
+                "email": f"deleted-{generate_uuid()}@deleted.invalid",
+                "hashed_password": hash_password(generate_uuid()),
+                "refresh_token_hash": None,
+                "refresh_token_expires_at": None,
+                "refresh_sessions": [],
+                "token_version": int(user.get("token_version", 0)) + 1,
+            },
+        )
+        return True
 
     async def issue_refresh_token(self, user_id: str) -> str:
         """Create one opaque refresh token and store only its hash."""
@@ -409,6 +605,58 @@ class UserService:
         )
         return True
 
+    async def record_consent(self, user_id: str) -> Optional[Dict[str, Any]]:
+        """Record that the user accepted the current Privacy Policy and Terms (A6)."""
+        return await self.data_store.update_user(
+            user_id,
+            {
+                "consent": True,
+                "consent_source": "user",
+                "consent_version": get_settings().CONSENT_VERSION,
+                "consent_accepted_at": datetime.now().isoformat(),
+            },
+        )
+
+    async def export_account(self, user_id: str) -> Dict[str, Any]:
+        """Export account-owned data in one portable JSON structure (A6)."""
+        user = await self.data_store.get_user(user_id)
+        if not user:
+            raise ValueError("User not found")
+
+        safe_user = self._safe(user)
+        notes = await self.data_store.get_user_notes(user_id, limit=10000)
+        chats = await self.data_store.get_user_chats(user_id)
+        exams = await self.data_store.get_user_exams(user_id)
+        documents = await self.data_store.list_documents(user_id, limit=10000)
+        quiz_attempts = await self.data_store.list_quiz_attempts({"user_id": user_id}, limit=10000)
+        quiz_attempts += await self.data_store.list_quiz_attempts({"student_id": user_id}, limit=10000)
+        submissions = await self.data_store.list_submissions({"user_id": user_id}, limit=10000)
+        submissions += await self.data_store.list_submissions({"student_id": user_id}, limit=10000)
+        document_quiz_attempts = await self.data_store.list_document_quiz_attempts(user_id)
+        ai_usage = await self.data_store.list_ai_usage(user_id)
+
+        return {
+            "exported_at": _json_safe(datetime.now()),
+            "profile": {
+                "id": _json_safe(safe_user.get("id") or safe_user.get("_id")),
+                "email": _json_safe(safe_user.get("email")),
+                "full_name": _json_safe(safe_user.get("full_name")),
+                "role": _json_safe(safe_user.get("role")),
+                "created_at": _json_safe(safe_user.get("created_at")),
+                "consent": _json_safe(safe_user.get("consent")),
+                "consent_version": _json_safe(safe_user.get("consent_version")),
+                "consent_accepted_at": _json_safe(safe_user.get("consent_accepted_at")),
+            },
+            "notes": [_json_safe(sanitize_dict(note)) for note in notes],
+            "chats": [_json_safe(sanitize_dict(chat)) for chat in chats],
+            "exams": [_json_safe(sanitize_dict(exam)) for exam in exams],
+            "documents": [_json_safe(sanitize_dict(document)) for document in documents],
+            "quiz_attempts": [_json_safe(attempt) for attempt in quiz_attempts],
+            "submissions": [_json_safe(submission) for submission in submissions],
+            "document_quiz_attempts": [_json_safe(attempt) for attempt in document_quiz_attempts],
+            "ai_usage": [_json_safe(record) for record in ai_usage],
+        }
+
     async def create_user(
         self,
         email: str,
@@ -416,7 +664,9 @@ class UserService:
         full_name: str,
         role: UserRole = UserRole.STUDENT,
         self_signup: bool = False,
-        teacher_invite_code: Optional[str] = None
+        teacher_invite_code: Optional[str] = None,
+        consent: bool = False,
+        created_by_admin: bool = False
     ) -> Dict[str, Any]:
         """
         Create a new user with email and password.
@@ -438,6 +688,11 @@ class UserService:
             existing_user = await self.data_store.get_user_by_email(email)
             if existing_user:
                 raise ValueError("Email already registered")
+            # Admin-created accounts have not seen the policy yet: they are asked at
+            # first sign-in instead of getting a consent record nobody gave (A6).
+            if not consent and not created_by_admin:
+                raise ValueError("You must accept the Privacy Policy and Terms of Service")
+            consent_given = bool(consent) and not created_by_admin
 
             teacher_request = None
             if email.lower() in _admin_emails():
@@ -465,6 +720,10 @@ class UserService:
                 "role": UserRole(role).value,
                 "created_at": datetime.now().isoformat(),
                 "is_active": True,
+                "consent": consent_given,
+                "consent_source": "user" if consent_given else "admin",
+                "consent_version": get_settings().CONSENT_VERSION if consent_given else None,
+                "consent_accepted_at": datetime.now().isoformat() if consent_given else None,
                 "token_version": 0,
                 "email_verified": False,
                 "email_verification_token_hash": None,

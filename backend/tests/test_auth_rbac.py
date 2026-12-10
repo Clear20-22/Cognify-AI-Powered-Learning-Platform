@@ -16,7 +16,7 @@ PASSWORD = "SecurePass123"
 
 
 def signup(client, email, password=PASSWORD, role=None, name="Test User"):
-    body = {"email": email, "password": password, "fullName": name}
+    body = {"email": email, "password": password, "fullName": name, "consent": True}
     if role is not None:
         body["role"] = role
     return client.post("/api/auth/signup", json=body)

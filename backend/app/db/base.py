@@ -71,6 +71,9 @@ class IDataStore(ABC):
     async def get_user_chats(self, user_id: str) -> List[Dict[str, Any]]: ...
 
     @abstractmethod
+    async def delete_chats_by_user(self, user_id: str) -> int: ...
+
+    @abstractmethod
     async def update_chat(self, chat_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]: ...
 
     # Exam methods
@@ -135,6 +138,9 @@ class IDataStore(ABC):
     async def add_classroom_student(self, classroom_id: str, student_id: str) -> Optional[Dict[str, Any]]: ...
 
     @abstractmethod
+    async def remove_classroom_student(self, classroom_id: str, student_id: str) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
     async def add_classroom_announcement(self, announcement_id: str, data: Dict[str, Any]) -> Dict[str, Any]: ...
 
     @abstractmethod
@@ -166,6 +172,21 @@ class IDataStore(ABC):
     @abstractmethod
     async def delete_file(self, file_id: str) -> bool: ...
 
+    # Payment methods (ARIK — R1)
+    @abstractmethod
+    async def add_payment(self, payment_id: str, data: Dict[str, Any]) -> Dict[str, Any]: ...
+
+    @abstractmethod
+    async def get_payment(self, payment_id: str) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def update_payment(self, payment_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def transition_payment(
+        self, payment_id: str, expected_statuses: List[str], updates: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]: ...
+
     # AI usage (SOJIB - S4): one counter record per user per UTC day
     @abstractmethod
     async def add_ai_usage(
@@ -174,6 +195,12 @@ class IDataStore(ABC):
 
     @abstractmethod
     async def get_ai_usage(self, user_id: str, day: str) -> Dict[str, Any]: ...
+
+    @abstractmethod
+    async def list_ai_usage(self, user_id: str) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def delete_ai_usage_by_user(self, user_id: str) -> int: ...
 
     # Documents (SOJIB - issue #12): records, file bytes and quiz attempts that work on
     # every store, so the documents module does not need MongoDB/GridFS directly
@@ -208,6 +235,12 @@ class IDataStore(ABC):
 
     @abstractmethod
     async def get_latest_document_quiz_attempt(self, doc_id: str, user_id: str) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def list_document_quiz_attempts(self, user_id: str) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def delete_document_quiz_attempts_by_user(self, user_id: str) -> int: ...
 
     # Teacher quiz methods (MIM — FR-QZ)
     @abstractmethod
@@ -252,6 +285,13 @@ class IDataStore(ABC):
 
     @abstractmethod
     async def update_question_report(self, report_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]: ...
+
+    # Unread-badge read state, one record per user (MIM — M5)
+    @abstractmethod
+    async def get_read_state(self, user_id: str) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def save_read_state(self, user_id: str, data: Dict[str, Any]) -> Dict[str, Any]: ...
 
 
 class BaseRepository:
@@ -367,6 +407,10 @@ class MongoDataStore(BaseRepository, IDataStore):
     
     async def get_user_chats(self, user_id: str) -> List[Dict]:
         return await self.list("chats", {"user_id": user_id})
+
+    async def delete_chats_by_user(self, user_id: str) -> int:
+        result = await self.db["chats"].delete_many({"user_id": user_id})
+        return result.deleted_count
     
     async def update_chat(self, chat_id: str, updates: Dict) -> Optional[Dict]:
         return await self.update("chats", chat_id, updates)
@@ -432,6 +476,13 @@ class MongoDataStore(BaseRepository, IDataStore):
         )
         return await self.get_classroom(classroom_id)
 
+    async def remove_classroom_student(self, classroom_id: str, student_id: str) -> Optional[Dict]:
+        await self.db["classrooms"].update_one(
+            {"_id": classroom_id},
+            {"$pull": {"student_ids": student_id}}
+        )
+        return await self.get_classroom(classroom_id)
+
     async def add_classroom_announcement(self, announcement_id: str, data: Dict) -> Dict:
         return await self.create("classroom_announcements", announcement_id, data)
 
@@ -481,6 +532,26 @@ class MongoDataStore(BaseRepository, IDataStore):
         except Exception:
             return False
 
+    # Payment methods (ARIK — R1)
+    async def add_payment(self, payment_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        return await self.create("payments", payment_id, data)
+
+    async def get_payment(self, payment_id: str) -> Optional[Dict[str, Any]]:
+        return await self.get_by_id("payments", payment_id)
+
+    async def update_payment(self, payment_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        return await self.update("payments", payment_id, updates)
+
+    async def transition_payment(
+        self, payment_id: str, expected_statuses: List[str], updates: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]:
+        updates["updated_at"] = datetime.now().isoformat()
+        await self.db["payments"].update_one(
+            {"_id": payment_id, "status": {"$in": expected_statuses}},
+            {"$set": updates},
+        )
+        return await self.get_payment(payment_id)
+
     async def add_ai_usage(
         self, user_id: str, day: str, feature: str, tokens_in: int, tokens_out: int
     ) -> None:
@@ -501,6 +572,14 @@ class MongoDataStore(BaseRepository, IDataStore):
     async def get_ai_usage(self, user_id: str, day: str) -> Dict[str, Any]:
         doc = await self.db.ai_usage.find_one({"_id": f"{user_id}:{day}"})
         return dict(doc) if doc else {}
+
+    async def list_ai_usage(self, user_id: str) -> List[Dict[str, Any]]:
+        cursor = self.db.ai_usage.find({"user_id": user_id}).sort("day", -1)
+        return await cursor.to_list(length=5000)
+
+    async def delete_ai_usage_by_user(self, user_id: str) -> int:
+        result = await self.db.ai_usage.delete_many({"user_id": user_id})
+        return result.deleted_count
 
     # Documents (SOJIB - issue #12). Same collections, GridFS ids and record shape as before.
     async def add_document(self, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -548,6 +627,14 @@ class MongoDataStore(BaseRepository, IDataStore):
             {"document_id": doc_id, "user_id": user_id}, sort=[("created_at", -1)]
         )
 
+    async def list_document_quiz_attempts(self, user_id: str) -> List[Dict[str, Any]]:
+        cursor = self.db.quiz_attempts.find({"user_id": user_id}).sort("created_at", -1)
+        return await cursor.to_list(length=5000)
+
+    async def delete_document_quiz_attempts_by_user(self, user_id: str) -> int:
+        result = await self.db.quiz_attempts.delete_many({"user_id": user_id})
+        return result.deleted_count
+
     # Teacher quiz methods (MIM — FR-QZ). "course_quiz_attempts" is separate from the
     # document "quiz_attempts" collection used by documents.py.
     async def add_quiz(self, quiz_id: str, data: Dict) -> Dict:
@@ -593,3 +680,12 @@ class MongoDataStore(BaseRepository, IDataStore):
 
     async def update_question_report(self, report_id: str, updates: Dict) -> Optional[Dict]:
         return await self.update("question_reports", report_id, updates)
+
+    # Unread-badge read state (MIM — M5): one document per user, _id = user id.
+    async def get_read_state(self, user_id: str) -> Optional[Dict]:
+        return await self.get_by_id("read_states", user_id)
+
+    async def save_read_state(self, user_id: str, data: Dict) -> Dict:
+        doc = {**data, "user_id": user_id, "updated_at": datetime.now().isoformat()}
+        await self.db["read_states"].update_one({"_id": user_id}, {"$set": doc}, upsert=True)
+        return {**doc, "id": user_id}

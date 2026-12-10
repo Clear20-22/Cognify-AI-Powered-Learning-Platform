@@ -57,6 +57,7 @@ export function AuthProvider({ children }) {
           role: data.role,
           createdAt: data.created_at,
           teacherRequest: data.teacher_request || null,
+          consentRequired: Boolean(data.consent_required),
         };
         setUser(refreshed);
         localStorage.setItem("user", JSON.stringify(refreshed));
@@ -89,7 +90,14 @@ export function AuthProvider({ children }) {
 
   // Sign up with email, password, and role ("student" or "teacher").
   // A teacher without a valid invite code waits for admin approval (A4).
-  const signUp = async (email, password, fullName, role = "student", teacherInviteCode = "") => {
+  const signUp = async (
+    email,
+    password,
+    fullName,
+    role = "student",
+    teacherInviteCode = "",
+    consent = true
+  ) => {
     try {
       const response = await fetch(`${API_URL}/api/auth/signup`, {
         method: "POST",
@@ -101,6 +109,7 @@ export function AuthProvider({ children }) {
           password,
           fullName,
           role,
+          consent,
           ...(role === "teacher" && teacherInviteCode.trim()
             ? { teacherInviteCode: teacherInviteCode.trim() }
             : {}),
@@ -192,6 +201,34 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const signInWithGoogle = async (credential) => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/google`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credential }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        return { user: null, error: { message: getErrorMessage(data, "Google sign-in failed") } };
+      }
+      const userData = {
+        id: data.user_id,
+        email: data.email,
+        name: data.full_name,
+        role: data.role,
+        createdAt: data.created_at,
+      };
+      setUser(userData);
+      localStorage.setItem("user", JSON.stringify(userData));
+      localStorage.setItem("access_token", data.access_token);
+      return { user: userData, error: null };
+    } catch {
+      return { user: null, error: { message: "Network error. Please try again." } };
+    }
+  };
+
   const refreshSession = async () => {
     try {
       const newToken = await apiService.refreshAccessToken();
@@ -246,6 +283,24 @@ export function AuthProvider({ children }) {
   };
 
   // Update the signed-in user's own name (FR-AUTH-10)
+  // Accept the Privacy Policy and Terms for an admin-created account (A6)
+  const acceptConsent = async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/consent`, {
+        method: "POST",
+        headers: getAuthHeader(),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) return { error: { message: getErrorMessage(data, "Could not save your consent") } };
+      const updated = { ...user, consentRequired: false };
+      setUser(updated);
+      localStorage.setItem("user", JSON.stringify(updated));
+      return { error: null };
+    } catch {
+      return { error: { message: "Network error. Please try again." } };
+    }
+  };
+
   const updateProfile = async (fullName) => {
     try {
       const response = await fetch(`${API_URL}/api/auth/me`, {
@@ -291,6 +346,50 @@ export function AuthProvider({ children }) {
       return { error: null };
     } catch (error) {
       console.error("Error changing password:", error);
+      return { error: { message: "Network error. Please try again." } };
+    }
+  };
+
+  const exportAccount = async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/export`, {
+        headers: getAuthHeader(),
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        return { error: { message: getErrorMessage(data, "Could not export account") } };
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "cognify-account-export.json";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      return { error: null };
+    } catch {
+      return { error: { message: "Network error. Please try again." } };
+    }
+  };
+
+  const deleteAccount = async (password) => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/delete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeader() },
+        body: JSON.stringify({ password }),
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        return { error: { message: getErrorMessage(data, "Could not delete account") } };
+      }
+      setUser(null);
+      localStorage.removeItem("user");
+      localStorage.removeItem("access_token");
+      return { error: null };
+    } catch {
       return { error: { message: "Network error. Please try again." } };
     }
   };
@@ -377,6 +476,7 @@ export function AuthProvider({ children }) {
   const isDemo = Boolean(user?.id?.startsWith("demo-"));
 
   const value = {
+    acceptConsent,
     user,
     loading,
     role,
@@ -384,6 +484,7 @@ export function AuthProvider({ children }) {
     isDemo,
     signUp,
     signIn,
+    signInWithGoogle,
     signOut,
     refreshSession,
     logoutEverywhere,
@@ -391,6 +492,8 @@ export function AuthProvider({ children }) {
     getAuthHeader,
     updateProfile,
     changePassword,
+    exportAccount,
+    deleteAccount,
     requestPasswordReset,
     confirmEmailVerification,
     confirmPasswordReset,

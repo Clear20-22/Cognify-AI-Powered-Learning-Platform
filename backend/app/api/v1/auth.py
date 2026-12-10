@@ -5,6 +5,7 @@ Authentication Routes - Sign up, sign in, and own-account endpoints
 from datetime import datetime
 from typing import Any, Optional
 from fastapi import APIRouter, HTTPException, status, Depends, Request, Response
+from fastapi.responses import JSONResponse
 import logging
 from app.schemas.auth import (
     SignUpRequest,
@@ -13,6 +14,8 @@ from app.schemas.auth import (
     CurrentUserResponse,
     ProfileUpdateRequest,
     ChangePasswordRequest,
+    DeleteAccountRequest,
+    GoogleSignInRequest,
     PasswordResetRequest,
     PasswordResetConfirmRequest,
     EmailVerificationConfirmRequest,
@@ -105,7 +108,8 @@ def _current_user_response(user: dict) -> CurrentUserResponse:
         role=user["role"],
         is_active=user.get("is_active", True),
         created_at=_iso(user.get("created_at")),
-        teacher_request=user.get("teacher_request")
+        teacher_request=user.get("teacher_request"),
+        consent_required=user.get("consent") is False,
     )
 
 
@@ -130,6 +134,7 @@ async def sign_up(
             password=request.password,
             full_name=request.fullName,
             role=request.role,
+            consent=request.consent,
             self_signup=True,
             teacher_invite_code=request.teacherInviteCode
         )
@@ -198,6 +203,35 @@ async def sign_in(
         )
 
 
+@router.post("/google", response_model=TokenResponse)
+async def sign_in_with_google(
+    request: GoogleSignInRequest,
+    http_request: Request,
+    response: Response,
+    user_service: UserService = Depends(get_user_service),
+):
+    """Verify a Google credential and create or sign in to the Cognify account (A7)."""
+    key = _check_ip_limit("google-signin", http_request, get_settings().SIGNUP_PER_IP)
+    auth_rate_limiter.hit(key, get_settings().AUTH_RATE_LIMIT_WINDOW_MINUTES * 60)
+    try:
+        result = await user_service.authenticate_google(request.credential)
+        if result.get("refresh_token"):
+            _set_refresh_cookie(response, result["refresh_token"])
+        return _token_response(result)
+    except AccountDisabledError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
+    except Exception as e:
+        logger.error("Google sign-in error: %s", e)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to sign in with Google.",
+        )
+
+
 @router.post("/refresh")
 async def refresh_session(
     request: Request,
@@ -254,6 +288,19 @@ async def get_me(current_user: dict = Depends(get_current_active_user)):
     return _current_user_response(current_user)
 
 
+@router.post("/consent", response_model=CurrentUserResponse)
+async def accept_consent(
+    current_user: dict = Depends(get_current_active_user),
+    user_service: UserService = Depends(get_user_service)
+):
+    """Accept the Privacy Policy and Terms (A6), e.g. for an admin-created account."""
+    user_id = str(current_user.get("id") or current_user.get("_id"))
+    user = await user_service.record_consent(user_id)
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    return _current_user_response(user)
+
+
 @router.patch("/me", response_model=CurrentUserResponse)
 async def update_me(
     request: ProfileUpdateRequest,
@@ -303,6 +350,37 @@ async def change_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
+
+
+@router.get("/export")
+async def export_account(
+    current_user: dict = Depends(get_current_active_user),
+    user_service: UserService = Depends(get_user_service),
+):
+    """Download a portable JSON export of the account owner's data (A6)."""
+    user_id = str(current_user.get("id") or current_user.get("_id"))
+    try:
+        export = await user_service.export_account(user_id)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    return JSONResponse(
+        content=export,
+        headers={"Content-Disposition": 'attachment; filename="cognify-account-export.json"'},
+    )
+
+
+@router.post("/delete", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_account(
+    request: DeleteAccountRequest,
+    current_user: dict = Depends(get_current_active_user),
+    user_service: UserService = Depends(get_user_service),
+):
+    """Deactivate and scrub the current account after password confirmation (A6)."""
+    user_id = str(current_user.get("id") or current_user.get("_id"))
+    try:
+        await user_service.delete_account(user_id, request.password)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.post("/password-reset/request")

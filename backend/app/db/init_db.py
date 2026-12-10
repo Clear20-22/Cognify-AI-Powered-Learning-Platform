@@ -24,6 +24,8 @@ class InMemoryDataStore(IDataStore):
         self.classroom_announcements: Dict[str, Dict[str, Any]] = {}
         self.submissions: Dict[str, Dict[str, Any]] = {}
         self.files: Dict[str, Dict[str, Any]] = {}
+        self.payments: Dict[str, Dict[str, Any]] = {}
+
         self.ai_usage: Dict[str, Dict[str, Any]] = {}
         self.documents: Dict[str, Dict[str, Any]] = {}
         self.document_files: Dict[str, bytes] = {}
@@ -33,6 +35,8 @@ class InMemoryDataStore(IDataStore):
         self.quizzes: Dict[str, Dict[str, Any]] = {}
         self.quiz_attempts: Dict[str, Dict[str, Any]] = {}
         self.question_reports: Dict[str, Dict[str, Any]] = {}
+
+        self.read_states: Dict[str, Dict[str, Any]] = {}
     # User methods
     async def add_user(self, user_id: str, user_data: Dict[str, Any]) -> Dict[str, Any]:
         user_data["id"] = user_id
@@ -121,6 +125,12 @@ class InMemoryDataStore(IDataStore):
             chat for chat in self.chats.values()
             if chat.get("user_id") == user_id
         ]
+
+    async def delete_chats_by_user(self, user_id: str) -> int:
+        doomed = [chat_id for chat_id, chat in self.chats.items() if chat.get("user_id") == user_id]
+        for chat_id in doomed:
+            del self.chats[chat_id]
+        return len(doomed)
 
     async def update_chat(self, chat_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if chat_id in self.chats:
@@ -241,6 +251,12 @@ class InMemoryDataStore(IDataStore):
             classroom["student_ids"].append(student_id)
         return classroom
 
+    async def remove_classroom_student(self, classroom_id: str, student_id: str) -> Optional[Dict[str, Any]]:
+        classroom = self.classrooms.get(classroom_id)
+        if classroom is not None and student_id in classroom.get("student_ids", []):
+            classroom["student_ids"].remove(student_id)
+        return classroom
+
     async def add_classroom_announcement(self, announcement_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
         data["id"] = announcement_id
         data["created_at"] = datetime.now().isoformat()
@@ -292,6 +308,36 @@ class InMemoryDataStore(IDataStore):
     async def delete_file(self, file_id: str) -> bool:
         return self.files.pop(file_id, None) is not None
 
+    # Payment methods (ARIK — R1)
+    async def add_payment(self, payment_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        data["id"] = payment_id
+        data["_id"] = payment_id
+        data["created_at"] = datetime.now().isoformat()
+        self.payments[payment_id] = data
+        return data
+
+    async def get_payment(self, payment_id: str) -> Optional[Dict[str, Any]]:
+        return self.payments.get(payment_id)
+
+    async def update_payment(self, payment_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        payment = self.payments.get(payment_id)
+        if payment is None:
+            return None
+        payment.update(updates)
+        payment["updated_at"] = datetime.now().isoformat()
+        return payment
+
+    async def transition_payment(
+        self, payment_id: str, expected_statuses: List[str], updates: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]:
+        payment = self.payments.get(payment_id)
+        if payment is None:
+            return None
+        if payment.get("status") in expected_statuses:
+            payment.update(updates)
+            payment["updated_at"] = datetime.now().isoformat()
+        return payment
+
     # AI usage (SOJIB - S4)
     async def add_ai_usage(
         self, user_id: str, day: str, feature: str, tokens_in: int, tokens_out: int
@@ -308,6 +354,21 @@ class InMemoryDataStore(IDataStore):
 
     async def get_ai_usage(self, user_id: str, day: str) -> Dict[str, Any]:
         return dict(self.ai_usage.get(f"{user_id}:{day}", {}))
+
+    async def list_ai_usage(self, user_id: str) -> List[Dict[str, Any]]:
+        return [
+            dict(record) for key, record in self.ai_usage.items()
+            if record.get("user_id") == user_id
+        ]
+
+    async def delete_ai_usage_by_user(self, user_id: str) -> int:
+        doomed = [
+            key for key, record in self.ai_usage.items()
+            if record.get("user_id") == user_id
+        ]
+        for key in doomed:
+            del self.ai_usage[key]
+        return len(doomed)
 
     # Documents (SOJIB - issue #12)
     async def add_document(self, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -364,6 +425,17 @@ class InMemoryDataStore(IDataStore):
         if not mine:
             return None
         return dict(max(mine, key=lambda a: a.get("created_at") or ""))
+
+    async def list_document_quiz_attempts(self, user_id: str) -> List[Dict[str, Any]]:
+        return [dict(a) for a in self.document_quiz_attempts if a.get("user_id") == user_id]
+
+    async def delete_document_quiz_attempts_by_user(self, user_id: str) -> int:
+        before = len(self.document_quiz_attempts)
+        self.document_quiz_attempts[:] = [
+            attempt for attempt in self.document_quiz_attempts
+            if attempt.get("user_id") != user_id
+        ]
+        return before - len(self.document_quiz_attempts)
 
     # Teacher quiz methods (MIM — FR-QZ)
     async def add_quiz(self, quiz_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -435,3 +507,12 @@ class InMemoryDataStore(IDataStore):
             self.question_reports[report_id]["updated_at"] = datetime.now().isoformat()
             return self.question_reports[report_id]
         return None
+
+    # Unread-badge read state (MIM — M5)
+    async def get_read_state(self, user_id: str) -> Optional[Dict[str, Any]]:
+        return self.read_states.get(user_id)
+
+    async def save_read_state(self, user_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        doc = {**data, "user_id": user_id, "id": user_id, "updated_at": datetime.now().isoformat()}
+        self.read_states[user_id] = doc
+        return doc
