@@ -16,6 +16,15 @@
     "student": "Student"
   },
   "nav": {
+    "sectionHome": "Home",
+    "sectionStudy": "My Study",
+    "sectionClasses": "My Classes",
+    "sectionTeaching": "Teaching & Admin",
+    "sectionAccount": "Account",
+    "subLearn": "Learn",
+    "subPractice": "Practice",
+    "subProgress": "Progress",
+    "toggleSection": "Show or hide {{label}}",
     "profile": "Profile",
     "dashboard": "Dashboard",
     "chat": "Chat",
