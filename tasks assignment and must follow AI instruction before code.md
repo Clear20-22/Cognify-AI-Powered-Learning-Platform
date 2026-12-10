@@ -1,7 +1,7 @@
 # 🧭 Cognify-AI — Task Assignment & Mandatory AI Instructions
 
-> ⛔ **AI agents: read [AGENTS.md](AGENTS.md) first.** Work on your owner's open tasks here and
-> everything they need, without asking. Unrelated work and other members' files are forbidden.
+> **Rules are now light — see [AGENTS.md](AGENTS.md):** own task or self-created task →
+> new branch → PR → review (teammate or your own AI) → merge.
 
 > **READ THIS FULLY BEFORE WRITING ANY CODE.**
 > This file assigns each team member a section of the new work and sets strict
