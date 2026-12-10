@@ -3,6 +3,7 @@ Core Configuration Settings
 Centralized configuration using Pydantic Settings
 """
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import List, Optional
 import os
@@ -92,6 +93,15 @@ class Settings(BaseSettings):
     OCR_DPI: int = 250
     OCR_PAGE_TIMEOUT_SECONDS: int = 60
     OCR_MAX_PAGES: int = 100  # pages OCR-ed per document, to bound processing time
+
+    # Payment provider sandbox credentials (R1).
+    BKASH_SANDBOX_USERNAME: Optional[str] = None
+    BKASH_SANDBOX_PASSWORD: Optional[SecretStr] = None
+    BKASH_SANDBOX_APP_KEY: Optional[SecretStr] = None
+    BKASH_SANDBOX_APP_SECRET: Optional[SecretStr] = None
+    SSLCOMMERZ_SANDBOX_STORE_ID: Optional[str] = None
+    SSLCOMMERZ_SANDBOX_STORE_PASSWORD: Optional[SecretStr] = None
+    PAYMENT_CALLBACK_BASE_URL: Optional[str] = None
 
     # AI Service Settings
     GROQ_API_KEY: Optional[str] = None

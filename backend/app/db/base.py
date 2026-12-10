@@ -172,6 +172,21 @@ class IDataStore(ABC):
     @abstractmethod
     async def delete_file(self, file_id: str) -> bool: ...
 
+    # Payment methods (ARIK — R1)
+    @abstractmethod
+    async def add_payment(self, payment_id: str, data: Dict[str, Any]) -> Dict[str, Any]: ...
+
+    @abstractmethod
+    async def get_payment(self, payment_id: str) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def update_payment(self, payment_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def transition_payment(
+        self, payment_id: str, expected_statuses: List[str], updates: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]: ...
+
     # AI usage (SOJIB - S4): one counter record per user per UTC day
     @abstractmethod
     async def add_ai_usage(
@@ -503,6 +518,26 @@ class MongoDataStore(BaseRepository, IDataStore):
             return True
         except Exception:
             return False
+
+    # Payment methods (ARIK — R1)
+    async def add_payment(self, payment_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        return await self.create("payments", payment_id, data)
+
+    async def get_payment(self, payment_id: str) -> Optional[Dict[str, Any]]:
+        return await self.get_by_id("payments", payment_id)
+
+    async def update_payment(self, payment_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        return await self.update("payments", payment_id, updates)
+
+    async def transition_payment(
+        self, payment_id: str, expected_statuses: List[str], updates: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]:
+        updates["updated_at"] = datetime.now().isoformat()
+        await self.db["payments"].update_one(
+            {"_id": payment_id, "status": {"$in": expected_statuses}},
+            {"$set": updates},
+        )
+        return await self.get_payment(payment_id)
 
     async def add_ai_usage(
         self, user_id: str, day: str, feature: str, tokens_in: int, tokens_out: int
