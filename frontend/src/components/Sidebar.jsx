@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import {
   ChatBubbleLeftRightIcon,
   DocumentTextIcon,
@@ -29,11 +30,40 @@ import { useTranslation } from "react-i18next";
 
 // GitHub-style account sidebar:
 //   identity (avatar + name) -> Profile -> app pages -> role pages -> Sign out
+// The live quiz bar (Masum's LiveQuizNavigation) sits at the top of every page with
+// "Class updates" on its right. Keep the fixed language switch just below that bar
+// while it is on screen, and at the top once it has scrolled away.
+function useBelowLiveBarTop(enabled) {
+  const [top, setTop] = useState(12);
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const update = () => {
+      const bar = document.querySelector('nav[aria-label="Classroom live quiz"]')?.parentElement;
+      const bottom = bar ? bar.getBoundingClientRect().bottom : 0;
+      setTop(Math.max(12, Math.round(bottom) + 8));
+    };
+    update();
+    const late = window.setTimeout(update, 300); // the bar can render just after us
+    window.addEventListener("scroll", update, { passive: true, capture: true });
+    window.addEventListener("resize", update);
+    return () => {
+      window.clearTimeout(late);
+      window.removeEventListener("scroll", update, { capture: true });
+      window.removeEventListener("resize", update);
+    };
+  }, [enabled]);
+  return top;
+}
+
+// Every page renders its own Sidebar, so it remounts on each navigation.
+// Keep the menu's scroll position here so it doesn't jump back to the top.
+let savedNavScroll = 0;
+
 function Sidebar({
   sidebarOpen: sidebarOpenProp,
   setSidebarOpen: setSidebarOpenProp,
   onNavigate,
-  currentPage = "dashboard",
+  currentPage: currentPageProp,
   theme = "white",
 }) {
   const { user, hasRole, isDemo, signOut } = useAuth();
@@ -45,6 +75,13 @@ function Sidebar({
   const sidebarOpen = isControlled ? sidebarOpenProp : ownOpen;
   const setSidebarOpen = isControlled ? setSidebarOpenProp : setOwnOpen;
   const { counts, unreadChatIds } = useUnreadBadges();
+  const { pathname } = useLocation();
+  const urlPage = pathname.split("/")[1] || "";
+  const switchTop = useBelowLiveBarTop(urlPage !== "settings" && currentPageProp !== "settings");
+  const navRef = useRef(null);
+  useLayoutEffect(() => {
+    if (navRef.current) navRef.current.scrollTop = savedNavScroll;
+  }, []);
 
   const displayName = user?.name || user?.email?.split("@")[0] || t("common.guest");
   const handle = user?.email?.split("@")[0] || (isDemo ? "demo" : "");
@@ -126,6 +163,11 @@ function Sidebar({
     if (onNavigate) onNavigate("landing");
   };
 
+  // Active item: taken from the URL (so pages that don't pass currentPage, e.g.
+  // Courses, still highlight), falling back to the prop for sub-pages like /studypatterns.
+  const itemIds = sections.flatMap((sec) => sec.sub.flatMap((sub) => sub.items.map((i) => i.id)));
+  const currentPage = itemIds.includes(urlPage) ? urlPage : currentPageProp || "dashboard";
+
   // Theme configurations
   const themes = {
     white: {
@@ -163,10 +205,14 @@ function Sidebar({
     <>
       {/* Product tour (M4): mounted here because the Sidebar is on every app page */}
       <OnboardingTour />
-      {/* Language switch (M1): fixed top-right on every page that has the sidebar,
-          except Settings, which has its own Language section */}
+      {/* Language switch (M1): fixed top-right, below the live quiz bar, on every page
+          that has the sidebar except Settings, which has its own Language section */}
       {currentPage !== "settings" && (
-        <div data-tour="language-switch" className="fixed top-3 right-4 z-[60] shadow-sm rounded-lg">
+        <div
+          data-tour="language-switch"
+          className="fixed right-4 z-[60] shadow-sm rounded-lg"
+          style={{ top: switchTop }}
+        >
           <LanguageSwitcher />
         </div>
       )}
@@ -247,7 +293,13 @@ function Sidebar({
           </div>
 
           {/* Navigation groups */}
-          <nav className="flex-1 overflow-y-auto">
+          <nav
+            ref={navRef}
+            onScroll={(e) => {
+              savedNavScroll = e.currentTarget.scrollTop;
+            }}
+            className="flex-1 overflow-y-auto"
+          >
             {sections.map((section, si) => {
               const hasActive = section.sub.some((s) => s.items.some((i) => i.id === currentPage));
               const open = !section.title || hasActive || !closed.includes(section.key);
