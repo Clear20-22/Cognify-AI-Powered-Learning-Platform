@@ -675,6 +675,12 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
                     <span className="text-sm font-medium">GitHub</span>
                   </button>
                 </div>
+                <p className="mt-3 text-xs text-gray-500 text-center">
+                  Signing in with Google for the first time links it to an
+                  existing account with the same email and replaces that
+                  account&apos;s password. Use &ldquo;Forgot password&rdquo; to set a
+                  new one later.
+                </p>
               </div>
 
               <div className="mt-8 text-center">
