@@ -321,6 +321,19 @@ study those topics with the AI.*
 - [ ] **R5** Import classes/rosters from Google Classroom — *Later (B2B)* *(4 d)*
 - [ ] **R6** Playwright end-to-end tests for the main flows (signup, chat, practice test, assignment, course, live quiz) + CI job — `W26` *(3 d)*
 
+### 🟢🟠 MIM + ARIK — joint (proposed, needs team agreement)
+- [ ] **J1** Merge **Classrooms** and **Courses** into one **Classes** page. One list of classes; opening a
+      class shows tabs: Stream (announcements) · Materials · Assignments · Quizzes (timed + live) · People.
+      **Quizzes** stops being its own sidebar item and moves into the class's Quizzes tab; the Dashboard
+      gets a "Due soon" card with upcoming quizzes and assignments from all classes. **Practice Tests**
+      stays in "My Study", renamed "Practice (AI)", so it is not confused with graded quizzes. All these
+      pages share one header and card style.
+      **Why:** students see two class pages (Classrooms, Courses) and two test pages (Quizzes, Practice
+      Tests) that look different from each other, and cannot tell which to use.
+      **Split:** MIM: Classes shell, tabs, `Classrooms.jsx`, Quizzes tab, Dashboard card, shared header ·
+      ARIK: `Courses.jsx`, `CourseDetail.jsx`, `useCourses.js` (materials + enrollment inside the tabs).
+      Backend APIs stay as they are — `W17` *(MIM ~3 d, ARIK ~2 d)*
+
 ### 🟣 MASUM — Deployment, real-time scale, notifications
 - [ ] 🔴 **N1** Production backend hosting that supports WebSockets (Docker on Render/Railway/VPS), HTTPS, env secrets — `W27` *(3 d)*
 - [ ] 🔴 **N2** MongoDB Atlas backups enabled + one tested restore — `W10` *(1 d)*
