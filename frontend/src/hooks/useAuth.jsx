@@ -49,7 +49,7 @@ export function AuthProvider({ children }) {
         };
         setUser(refreshed);
         localStorage.setItem("user", JSON.stringify(refreshed));
-      } catch {
+      } catch (error) {
         console.error("Error refreshing profile:", error);
       }
     };
@@ -202,7 +202,7 @@ export function AuthProvider({ children }) {
       localStorage.setItem("user", JSON.stringify(userData));
       localStorage.setItem("access_token", data.access_token);
       return { user: userData, error: null };
-    } catch (error) {
+    } catch {
       return { user: null, error: { message: "Network error. Please try again." } };
     }
   };
