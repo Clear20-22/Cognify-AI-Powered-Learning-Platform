@@ -121,6 +121,12 @@ class InMemoryDataStore(IDataStore):
             if chat.get("user_id") == user_id
         ]
 
+    async def delete_chats_by_user(self, user_id: str) -> int:
+        doomed = [chat_id for chat_id, chat in self.chats.items() if chat.get("user_id") == user_id]
+        for chat_id in doomed:
+            del self.chats[chat_id]
+        return len(doomed)
+
     async def update_chat(self, chat_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if chat_id in self.chats:
             self.chats[chat_id].update(updates)
@@ -240,6 +246,12 @@ class InMemoryDataStore(IDataStore):
             classroom["student_ids"].append(student_id)
         return classroom
 
+    async def remove_classroom_student(self, classroom_id: str, student_id: str) -> Optional[Dict[str, Any]]:
+        classroom = self.classrooms.get(classroom_id)
+        if classroom is not None and student_id in classroom.get("student_ids", []):
+            classroom["student_ids"].remove(student_id)
+        return classroom
+
     async def add_classroom_announcement(self, announcement_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
         data["id"] = announcement_id
         data["created_at"] = datetime.now().isoformat()
@@ -308,6 +320,21 @@ class InMemoryDataStore(IDataStore):
     async def get_ai_usage(self, user_id: str, day: str) -> Dict[str, Any]:
         return dict(self.ai_usage.get(f"{user_id}:{day}", {}))
 
+    async def list_ai_usage(self, user_id: str) -> List[Dict[str, Any]]:
+        return [
+            dict(record) for key, record in self.ai_usage.items()
+            if record.get("user_id") == user_id
+        ]
+
+    async def delete_ai_usage_by_user(self, user_id: str) -> int:
+        doomed = [
+            key for key, record in self.ai_usage.items()
+            if record.get("user_id") == user_id
+        ]
+        for key in doomed:
+            del self.ai_usage[key]
+        return len(doomed)
+
     # Documents (SOJIB - issue #12)
     async def add_document(self, data: Dict[str, Any]) -> Dict[str, Any]:
         self.documents[data["id"]] = dict(data)
@@ -363,6 +390,17 @@ class InMemoryDataStore(IDataStore):
         if not mine:
             return None
         return dict(max(mine, key=lambda a: a.get("created_at") or ""))
+
+    async def list_document_quiz_attempts(self, user_id: str) -> List[Dict[str, Any]]:
+        return [dict(a) for a in self.document_quiz_attempts if a.get("user_id") == user_id]
+
+    async def delete_document_quiz_attempts_by_user(self, user_id: str) -> int:
+        before = len(self.document_quiz_attempts)
+        self.document_quiz_attempts[:] = [
+            attempt for attempt in self.document_quiz_attempts
+            if attempt.get("user_id") != user_id
+        ]
+        return before - len(self.document_quiz_attempts)
 
     # Teacher quiz methods (MIM — FR-QZ)
     async def add_quiz(self, quiz_id: str, data: Dict[str, Any]) -> Dict[str, Any]:

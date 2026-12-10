@@ -30,12 +30,12 @@ PASSWORD_POLICY_MESSAGE = (
 
 
 def create_url_token() -> str:
-    """Create a cryptographically secure, URL-safe token for email actions."""
+    """Create a cryptographically secure URL-safe token."""
     return secrets.token_urlsafe(32)
 
 
 def hash_url_token(token: str) -> str:
-    """Hash an email-action token before storing it in the database."""
+    """Hash an email or refresh token before storing it."""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
@@ -139,6 +139,7 @@ def create_access_token(
             minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
         )
     
+    to_encode.setdefault("jti", secrets.token_urlsafe(16))
     to_encode.update({"exp": expire})
     encoded_jwt = jwt.encode(
         to_encode,
