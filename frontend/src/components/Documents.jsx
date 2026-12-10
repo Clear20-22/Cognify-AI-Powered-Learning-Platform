@@ -162,11 +162,23 @@ function Documents({ onNavigate }) {
   const [resultData, setResultData] = useState(null);
   const [viewDocument, setViewDocument] = useState(null);
   const [viewPdfModal, setViewPdfModal] = useState(null);
+  const [maxUploadMb, setMaxUploadMb] = useState(50);
+  const [askDoc, setAskDoc] = useState(null);
+  const [askInput, setAskInput] = useState("");
+  const [askMessages, setAskMessages] = useState([]);
+  const [askLoading, setAskLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [quizAnswers, setQuizAnswers] = useState({});
   const [quizSubmitted, setQuizSubmitted] = useState(false);
   const [quizScore, setQuizScore] = useState(null);
   const [processingAction, setProcessingAction] = useState(null);
+
+  useEffect(() => {
+    apiService
+      .getUploadLimitMb()
+      .then(setMaxUploadMb)
+      .catch(() => {}); // keep the default if the backend is unreachable
+  }, []);
 
   useEffect(() => {
     const loadDocuments = async () => {
@@ -213,9 +225,9 @@ function Documents({ onNavigate }) {
         return;
       }
 
-      // Validate file size (50MB)
-      if (file.size > 50 * 1024 * 1024) {
-        alert("File size must be less than 50MB");
+      // Validate file size against the backend-configured limit
+      if (file.size > maxUploadMb * 1024 * 1024) {
+        alert(`File size must be less than ${maxUploadMb}MB`);
         return;
       }
 
@@ -257,6 +269,40 @@ function Documents({ onNavigate }) {
     } catch (error) {
       console.error("Failed to delete document:", error);
       alert("❌ Failed to delete document. Please try again.");
+    }
+  };
+
+  const openAsk = (doc) => {
+    setAskDoc(doc);
+    setAskInput("");
+    setAskMessages([]);
+  };
+
+  const handleAsk = async (e) => {
+    e.preventDefault();
+    const question = askInput.trim();
+    if (!question || askLoading || !askDoc) return;
+    setAskMessages((m) => [...m, { role: "user", text: question }]);
+    setAskInput("");
+    setAskLoading(true);
+    try {
+      const res = await apiService.askDocument(askDoc.id, userId, question);
+      setAskMessages((m) => [
+        ...m,
+        {
+          role: "assistant",
+          text: res.answer,
+          grounded: res.grounded,
+          citations: res.citations || [],
+        },
+      ]);
+    } catch (error) {
+      setAskMessages((m) => [
+        ...m,
+        { role: "assistant", text: error.message, error: true },
+      ]);
+    } finally {
+      setAskLoading(false);
     }
   };
 
@@ -320,6 +366,7 @@ function Documents({ onNavigate }) {
           generate_notes: "📝 Study Notes",
           summarize: "✨ Summary",
           generate_quiz: "📊 Quiz",
+          important_topics: "🎯 Important Topics",
         };
         setResultData({
           title: actionTitles[action] || "Results",
@@ -515,7 +562,7 @@ function Documents({ onNavigate }) {
                       Click to upload or drag and drop
                     </p>
                     <p className="text-sm text-gray-500">
-                      PDF or PPTX files up to 50MB
+                      PDF or PPTX files up to {maxUploadMb}MB
                     </p>
                   </div>
                 </label>
@@ -622,7 +669,7 @@ function Documents({ onNavigate }) {
 
                     {doc.processing_status === "completed" && (
                       <div className="space-y-2">
-                        <div className="grid grid-cols-3 gap-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                           <button
                             onClick={() =>
                               handleProcess(doc.id, "generate_notes")
@@ -663,7 +710,25 @@ function Documents({ onNavigate }) {
                           >
                             ✨ Summary
                           </button>
+                          <button
+                            onClick={() => handleProcess(doc.id, "important_topics")}
+                            disabled={processing === doc.id}
+                            className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                              processing === doc.id &&
+                              processingAction === "important_topics"
+                                ? "bg-amber-200 text-amber-800 opacity-75"
+                                : "bg-amber-50 text-amber-700 hover:bg-amber-100"
+                            }`}
+                          >
+                            🎯 Topics
+                          </button>
                         </div>
+                        <button
+                          onClick={() => openAsk(doc)}
+                          className="w-full mt-2 px-3 py-2 bg-sky-50 text-sky-700 rounded-lg text-sm font-medium hover:bg-sky-100 transition-colors"
+                        >
+                          💬 Ask about this document
+                        </button>
                         <div className="grid grid-cols-2 gap-2 mt-2">
                           <button
                             onClick={() => setViewPdfModal(doc)}
@@ -703,6 +768,11 @@ function Documents({ onNavigate }) {
                   {resultData.action === "summarize" && (
                     <div className="w-10 h-10 bg-purple-100 rounded-xl flex items-center justify-center">
                       <SparklesIcon className="w-6 h-6 text-purple-600" />
+                    </div>
+                  )}
+                  {resultData.action === "important_topics" && (
+                    <div className="w-10 h-10 bg-amber-100 rounded-xl flex items-center justify-center text-xl">
+                      🎯
                     </div>
                   )}
                   {resultData.action === "generate_quiz" && (
@@ -801,6 +871,23 @@ function Documents({ onNavigate }) {
                       </div>
                     );
                   })()}
+
+                {resultData.action === "important_topics" &&
+                  Array.isArray(resultData.content.topics) && (
+                    <ol className="space-y-2">
+                      {resultData.content.topics.map((topic, idx) => (
+                        <li
+                          key={idx}
+                          className="flex items-start space-x-3 rounded-xl border border-amber-100 bg-amber-50 px-4 py-3"
+                        >
+                          <span className="flex-shrink-0 w-6 h-6 rounded-full bg-amber-200 text-amber-900 text-sm font-semibold flex items-center justify-center">
+                            {idx + 1}
+                          </span>
+                          <span className="text-gray-800">{topic}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
 
                 {resultData.action === "summarize" &&
                   resultData.content.summary &&
@@ -1144,6 +1231,82 @@ function Documents({ onNavigate }) {
                   Close
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Ask-a-document Modal (FR-DOC-07) */}
+        {askDoc && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-white rounded-2xl w-full max-w-2xl h-[80vh] shadow-2xl flex flex-col">
+              <div className="flex items-center justify-between p-5 border-b border-gray-200">
+                <div className="min-w-0">
+                  <h3 className="text-lg font-bold text-gray-800">Ask about this document</h3>
+                  <p className="text-sm text-gray-500 truncate">{askDoc.filename}</p>
+                </div>
+                <button
+                  onClick={() => setAskDoc(null)}
+                  className="text-gray-400 hover:text-gray-600 text-2xl leading-none"
+                  aria-label="Close"
+                >
+                  ×
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto p-5 space-y-3">
+                {askMessages.length === 0 && (
+                  <p className="text-gray-500 text-sm">
+                    Ask anything about this document. Answers come only from its text.
+                  </p>
+                )}
+                {askMessages.map((m, idx) => (
+                  <div key={idx} className={m.role === "user" ? "flex justify-end" : ""}>
+                  <div
+                    className={`max-w-[85%] rounded-xl px-4 py-2 whitespace-pre-wrap text-sm ${
+                      m.role === "user"
+                        ? "ml-auto bg-sky-600 text-white"
+                        : m.error
+                        ? "bg-red-50 text-red-700 border border-red-200"
+                        : m.grounded === false
+                        ? "bg-amber-50 text-amber-800 border border-amber-200"
+                        : "bg-gray-100 text-gray-800"
+                    }`}
+                  >
+                    {m.text}
+                  </div>
+                  {m.citations && m.citations.length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1 max-w-[85%]">
+                      {m.citations.map((c, i) => (
+                        <span
+                          key={i}
+                          title={c.excerpt}
+                          className="inline-flex items-center rounded-full bg-sky-50 border border-sky-200 px-2 py-0.5 text-xs text-sky-800"
+                        >
+                          📄 {c.document}
+                          {c.page ? ` · ${c.unit === "slide" ? "slide" : "p."} ${c.page}` : ""}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  </div>
+                ))}
+                {askLoading && <div className="text-gray-400 text-sm">Thinking…</div>}
+              </div>
+              <form onSubmit={handleAsk} className="p-4 border-t border-gray-200 flex gap-2">
+                <input
+                  value={askInput}
+                  onChange={(e) => setAskInput(e.target.value)}
+                  maxLength={1000}
+                  placeholder="Type your question…"
+                  className="flex-1 px-4 py-2 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500"
+                />
+                <button
+                  type="submit"
+                  disabled={askLoading || !askInput.trim()}
+                  className="px-5 py-2 bg-sky-600 text-white rounded-xl font-medium hover:bg-sky-700 disabled:opacity-50"
+                >
+                  Ask
+                </button>
+              </form>
             </div>
           </div>
         )}

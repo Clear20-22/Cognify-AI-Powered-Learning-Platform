@@ -34,14 +34,21 @@ from app.db.init_db import InMemoryDataStore
 
 # Service imports
 from app.services.ai_service import AIService
+from app.pdfReader.extract_pdf import get_ocr_status
 
 # API router
 from app.api.v1.router import router as api_v1_router
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+# Configure structured logging and (optional) Sentry before anything else logs
+from app.core.monitoring import setup_logging, init_sentry, request_id_var
+
+_boot_settings = get_settings()
+setup_logging(_boot_settings.LOG_LEVEL, _boot_settings.LOG_JSON)
+init_sentry(
+    _boot_settings.SENTRY_DSN,
+    _boot_settings.SENTRY_ENVIRONMENT,
+    _boot_settings.SENTRY_TRACES_SAMPLE_RATE,
+    _boot_settings.APP_VERSION,
 )
 logger = logging.getLogger(__name__)
 
@@ -131,9 +138,23 @@ app.add_middleware(
 async def add_security_headers_and_process_time(request, call_next):
     import time, uuid
     request_id = str(uuid.uuid4())
+    request_id_var.set(request_id)
     start_time = time.time()
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception:
+        logger.exception(
+            "Unhandled error", extra={"method": request.method, "path": request.url.path}
+        )
+        raise
     process_time = time.time() - start_time
+    # Path only (no query string: it can carry user ids); no bodies are ever logged
+    logger.info(
+        "%s %s -> %s (%.0f ms)", request.method, request.url.path, response.status_code,
+        process_time * 1000,
+        extra={"request_id": request_id, "method": request.method, "path": request.url.path,
+               "status": response.status_code, "duration_ms": round(process_time * 1000)},
+    )
     
     # Timing and tracing headers
     response.headers["X-Process-Time"] = f"{process_time:.4f}s"
@@ -181,9 +202,9 @@ async def health_check():
     ai_service = app.state.ai_service
     
     providers = []
-    if ai_service.groq_client:
+    if ai_service.groq_enabled:
         providers.append(f"Groq ({ai_service.groq_model_name})")
-    if ai_service.gemini_model:
+    if ai_service.gemini_enabled:
         providers.append(f"Gemini ({ai_service.gemini_model_name})")
     
     return {
@@ -196,9 +217,10 @@ async def health_check():
             "available": ai_service.active_provider is not None,
             "primary_provider": ai_service.active_provider or "demo",
             "available_providers": providers if providers else ["demo"],
-            "groq_enabled": ai_service.groq_client is not None,
-            "gemini_enabled": ai_service.gemini_model is not None
+            "groq_enabled": ai_service.groq_enabled,
+            "gemini_enabled": ai_service.gemini_enabled
         },
+        "ocr": get_ocr_status(),
         "database": {
             "connected": isinstance(app.state.data_store, MongoDataStore),
             "type": "MongoDB" if isinstance(app.state.data_store, MongoDataStore) else "InMemory"

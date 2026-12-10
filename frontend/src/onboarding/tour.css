@@ -1,0 +1,13 @@
+/* Product tour (M4): callout text slides in on each step. */
+@keyframes tour-step-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.tour-step-in { animation: tour-step-in 350ms ease-out; }
+
+/* Tour prompt popup slides in after the dashboard loads. */
+@keyframes tour-prompt-in {
+  from { opacity: 0; transform: translateX(-8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.tour-prompt-in { animation: tour-prompt-in 400ms ease-out 600ms both; }

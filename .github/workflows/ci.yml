@@ -18,11 +18,28 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
+      - name: Block retired instruction files
+        # These were merged into Instructions_for_Agent_and_Developers.md; fail if any comes back.
+        run: |
+          found=0
+          for f in AGENTS.md CLAUDE.md GEMINI.md .cursorrules .windsurfrules \
+                   .github/copilot-instructions.md DEPLOYMENT.md TODO_FEATURES.md \
+                   MISSING_FEATURES_FROM_PROPOSAL.md README_VERIFICATION_ISSUES.md \
+                   "tasks assignment and must follow AI instruction before code.md"; do
+            if [ -e "$f" ]; then echo "::error file=$f::Retired file '$f' is back. Delete it; use Instructions_for_Agent_and_Developers.md instead."; found=1; fi
+          done
+          exit $found
+
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: "pip"
+
+      - name: Install OCR system packages (Tesseract + poppler)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-ben poppler-utils
 
       - name: Install Backend Dependencies
         run: |

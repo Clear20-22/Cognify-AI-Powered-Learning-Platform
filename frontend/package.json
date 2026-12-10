@@ -11,9 +11,13 @@
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",
+    "@sentry/react": "^11.25.0",
     "@tailwindcss/vite": "^4.1.13",
+    "i18next": "^27.2.11",
+    "katex": "^0.19.1",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
+    "react-i18next": "^18.0.3",
     "react-router-dom": "^7.9.1",
     "tailwindcss": "^4.1.13"
   },

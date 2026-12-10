@@ -31,7 +31,7 @@ function StatusMessage({ status }) {
 }
 
 function ProfileSettings({ onNavigate }) {
-  const { user, role, isDemo, updateProfile, changePassword } = useAuth();
+  const { user, role, isDemo, updateProfile, changePassword, exportAccount, deleteAccount, logoutEverywhere } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const [fullName, setFullName] = useState(user?.name || "");
@@ -46,6 +46,10 @@ function ProfileSettings({ onNavigate }) {
   const [showPasswords, setShowPasswords] = useState(false);
   const [passwordStatus, setPasswordStatus] = useState(null);
   const [savingPassword, setSavingPassword] = useState(false);
+  const [dataStatus, setDataStatus] = useState(null);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [sessionStatus, setSessionStatus] = useState(null);
+  const [loggingOutEverywhere, setLoggingOutEverywhere] = useState(false);
 
   // Demo sessions have no account to edit
   if (isDemo) {
@@ -122,6 +126,44 @@ function ProfileSettings({ onNavigate }) {
     }
   };
 
+  const handleExport = async () => {
+    setDataStatus(null);
+    const { error } = await exportAccount();
+    setDataStatus(
+      error
+        ? { type: "error", text: error.message }
+        : { type: "success", text: "Your account export has been downloaded." }
+    );
+  };
+
+  const handleDelete = async (e) => {
+    e.preventDefault();
+    if (!deletePassword) {
+      setDataStatus({ type: "error", text: "Enter your password to delete your account." });
+      return;
+    }
+    if (!window.confirm("Delete this account permanently? This cannot be undone.")) return;
+    const { error } = await deleteAccount(deletePassword);
+    if (error) {
+      setDataStatus({ type: "error", text: error.message });
+    } else if (onNavigate) {
+      onNavigate("landing");
+    }
+  };
+
+  const handleLogoutEverywhere = async () => {
+    setLoggingOutEverywhere(true);
+    setSessionStatus(null);
+    const { error } = await logoutEverywhere();
+    setLoggingOutEverywhere(false);
+    if (error) {
+      setSessionStatus({ type: "error", text: error.message });
+    } else {
+      setSessionStatus({ type: "success", text: "Signed out from every device." });
+      if (onNavigate) onNavigate("landing");
+    }
+  };
+
   const inputClass =
     "w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent outline-none transition-all";
   const buttonClass =
@@ -182,6 +224,16 @@ function ProfileSettings({ onNavigate }) {
                 <dd className="font-medium text-gray-900">
                   {ROLE_LABELS[role] || ROLE_LABELS.student}
                 </dd>
+                {user?.teacherRequest === "pending" && (
+                  <p className="mt-1 text-xs text-yellow-700">
+                    Teacher request waiting for admin approval
+                  </p>
+                )}
+                {user?.teacherRequest === "declined" && (
+                  <p className="mt-1 text-xs text-gray-500">
+                    Teacher request was declined. Contact an administrator.
+                  </p>
+                )}
               </div>
               <div>
                 <dt className="text-gray-500">Member since</dt>
@@ -290,6 +342,56 @@ function ProfileSettings({ onNavigate }) {
                 {savingPassword ? "Changing..." : "Change password"}
               </button>
             </form>
+          </section>
+
+          <section className="bg-white rounded-2xl border border-gray-200 p-6 mt-6">
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">Your data</h3>
+            <p className="text-sm text-gray-600 mb-4">
+              Download a JSON copy of your profile, notes, chats, and exams.
+            </p>
+            <button type="button" onClick={handleExport} className={buttonClass}>
+              Export my data
+            </button>
+            <StatusMessage status={dataStatus} />
+
+            <div className="mt-8 pt-6 border-t border-red-200">
+              <h4 className="font-semibold text-red-700 mb-2">Delete account</h4>
+              <p className="text-sm text-gray-600 mb-4">
+                Confirm with your password. The account will be deactivated and personal profile details removed.
+              </p>
+              <form onSubmit={handleDelete} className="flex flex-col sm:flex-row gap-3">
+                <input
+                  type="password"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  placeholder="Current password"
+                  className={inputClass}
+                  maxLength={128}
+                  autoComplete="current-password"
+                />
+                <button type="submit" className="px-6 py-3 border border-red-600 text-red-700 rounded-xl font-semibold hover:bg-red-50">
+                  Delete account
+                </button>
+              </form>
+            </div>
+          </section>
+
+          <section className="bg-white rounded-2xl border border-red-200 p-6 mt-6">
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">
+              Active sessions
+            </h3>
+            <p className="text-sm text-gray-600 mb-4">
+              Sign out this account from every browser and device.
+            </p>
+            <StatusMessage status={sessionStatus} />
+            <button
+              type="button"
+              onClick={handleLogoutEverywhere}
+              disabled={loggingOutEverywhere}
+              className="px-6 py-3 border border-red-600 text-red-600 rounded-xl font-semibold hover:bg-red-50 transition-colors disabled:opacity-50"
+            >
+              {loggingOutEverywhere ? "Signing out..." : "Log out everywhere"}
+            </button>
           </section>
         </div>
       </div>

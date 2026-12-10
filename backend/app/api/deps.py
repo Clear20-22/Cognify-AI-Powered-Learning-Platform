@@ -17,6 +17,7 @@ from app.services.exam_service import ExamService
 from app.services.note_service import NoteService
 from app.services.pdf_service import PDFService
 from app.services.document_service import DocumentService
+from app.services.usage_service import UsageService
 from app.services.assignment_service import AssignmentService
 from app.services.classroom_service import ClassroomService
 
@@ -77,6 +78,13 @@ def get_pdf_service() -> PDFService:
     return PDFService()
 
 
+def get_usage_service(
+    data_store: MongoDataStore = Depends(get_data_store)
+) -> UsageService:
+    """AI usage and daily-limit service (S4)."""
+    return UsageService(data_store)
+
+
 def get_document_service(
     data_store: MongoDataStore = Depends(get_data_store)
 ) -> DocumentService:
@@ -126,6 +134,10 @@ async def get_current_user(
         user = await data_store.get_user(user_id)
         if user is None:
             # Return None for optional auth instead of raising exception
+            return None
+
+        token_version = payload.get("token_version", 0)
+        if int(token_version) != int(user.get("token_version", 0)):
             return None
         
         return user

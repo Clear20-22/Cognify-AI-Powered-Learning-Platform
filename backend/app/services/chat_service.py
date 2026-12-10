@@ -39,7 +39,7 @@ class ChatService:
             Dictionary with AI response and chat info
         """
         try:
-            response_text = self.ai_service.generate_response(message, context)
+            response_text = await self.ai_service.generate_response_async(message, context)
             timestamp = datetime.now().isoformat()
             
             # Save the conversation to database if user_id is provided
@@ -122,7 +122,7 @@ class ChatService:
         """
         try:
             # Generate conversation
-            messages = self.ai_service.generate_chat_conversation(
+            messages = await self.ai_service.generate_chat_conversation_async(
                 topic=topic,
                 difficulty=difficulty,
                 num_exchanges=3

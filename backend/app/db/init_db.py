@@ -3,6 +3,7 @@ In-Memory Data Store
 Fallback storage implementing IDataStore contract when MongoDB is unavailable.
 """
 
+import uuid
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 from app.db.base import IDataStore
@@ -24,6 +25,15 @@ class InMemoryDataStore(IDataStore):
         self.submissions: Dict[str, Dict[str, Any]] = {}
         self.files: Dict[str, Dict[str, Any]] = {}
         self.payments: Dict[str, Dict[str, Any]] = {}
+
+        self.ai_usage: Dict[str, Dict[str, Any]] = {}
+        self.documents: Dict[str, Dict[str, Any]] = {}
+        self.document_files: Dict[str, bytes] = {}
+        self.document_quiz_attempts: List[Dict[str, Any]] = []
+
+
+        self.quizzes: Dict[str, Dict[str, Any]] = {}
+        self.quiz_attempts: Dict[str, Dict[str, Any]] = {}
     # User methods
     async def add_user(self, user_id: str, user_data: Dict[str, Any]) -> Dict[str, Any]:
         user_data["id"] = user_id
@@ -112,6 +122,12 @@ class InMemoryDataStore(IDataStore):
             chat for chat in self.chats.values()
             if chat.get("user_id") == user_id
         ]
+
+    async def delete_chats_by_user(self, user_id: str) -> int:
+        doomed = [chat_id for chat_id, chat in self.chats.items() if chat.get("user_id") == user_id]
+        for chat_id in doomed:
+            del self.chats[chat_id]
+        return len(doomed)
 
     async def update_chat(self, chat_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if chat_id in self.chats:
@@ -232,6 +248,12 @@ class InMemoryDataStore(IDataStore):
             classroom["student_ids"].append(student_id)
         return classroom
 
+    async def remove_classroom_student(self, classroom_id: str, student_id: str) -> Optional[Dict[str, Any]]:
+        classroom = self.classrooms.get(classroom_id)
+        if classroom is not None and student_id in classroom.get("student_ids", []):
+            classroom["student_ids"].remove(student_id)
+        return classroom
+
     async def add_classroom_announcement(self, announcement_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
         data["id"] = announcement_id
         data["created_at"] = datetime.now().isoformat()
@@ -312,3 +334,152 @@ class InMemoryDataStore(IDataStore):
             payment.update(updates)
             payment["updated_at"] = datetime.now().isoformat()
         return payment
+
+    # AI usage (SOJIB - S4)
+    async def add_ai_usage(
+        self, user_id: str, day: str, feature: str, tokens_in: int, tokens_out: int
+    ) -> None:
+        rec = self.ai_usage.setdefault(
+            f"{user_id}:{day}",
+            {"user_id": user_id, "day": day, "requests": 0, "tokens_in": 0,
+             "tokens_out": 0, "by_feature": {}},
+        )
+        rec["requests"] += 1
+        rec["tokens_in"] += tokens_in
+        rec["tokens_out"] += tokens_out
+        rec["by_feature"][feature] = rec["by_feature"].get(feature, 0) + 1
+
+    async def get_ai_usage(self, user_id: str, day: str) -> Dict[str, Any]:
+        return dict(self.ai_usage.get(f"{user_id}:{day}", {}))
+
+    async def list_ai_usage(self, user_id: str) -> List[Dict[str, Any]]:
+        return [
+            dict(record) for key, record in self.ai_usage.items()
+            if record.get("user_id") == user_id
+        ]
+
+    async def delete_ai_usage_by_user(self, user_id: str) -> int:
+        doomed = [
+            key for key, record in self.ai_usage.items()
+            if record.get("user_id") == user_id
+        ]
+        for key in doomed:
+            del self.ai_usage[key]
+        return len(doomed)
+
+    # Documents (SOJIB - issue #12)
+    async def add_document(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        self.documents[data["id"]] = dict(data)
+        return data
+
+    async def get_document(self, doc_id: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        doc = self.documents.get(doc_id)
+        if doc is None or (user_id is not None and doc.get("user_id") != user_id):
+            return None
+        return dict(doc)
+
+    async def list_documents(self, user_id: str, limit: int = 100) -> List[Dict[str, Any]]:
+        mine = [dict(d) for d in self.documents.values() if d.get("user_id") == user_id]
+        mine.sort(key=lambda d: d.get("created_at") or "", reverse=True)
+        return mine[:limit]
+
+    async def update_document(self, doc_id: str, updates: Dict[str, Any]) -> None:
+        doc = self.documents.get(doc_id)
+        if doc is None:
+            return
+        for key, value in updates.items():
+            *parents, leaf = key.split(".")
+            target = doc
+            for part in parents:
+                if not isinstance(target.get(part), dict):
+                    target[part] = {}
+                target = target[part]
+            target[leaf] = value
+
+    async def delete_document(self, doc_id: str, user_id: str) -> bool:
+        doc = self.documents.get(doc_id)
+        if doc is None or doc.get("user_id") != user_id:
+            return False
+        del self.documents[doc_id]
+        return True
+
+    async def store_document_file(self, filename: str, data: bytes, metadata: Dict[str, Any]) -> str:
+        file_id = f"docfile_{uuid.uuid4().hex}"
+        self.document_files[file_id] = bytes(data)
+        return file_id
+
+    async def read_document_file(self, file_id: str) -> Optional[bytes]:
+        return self.document_files.get(file_id)
+
+    async def delete_document_file(self, file_id: str) -> bool:
+        return self.document_files.pop(file_id, None) is not None
+
+    async def add_document_quiz_attempt(self, data: Dict[str, Any]) -> None:
+        self.document_quiz_attempts.append(dict(data))
+
+    async def get_latest_document_quiz_attempt(self, doc_id: str, user_id: str) -> Optional[Dict[str, Any]]:
+        mine = [a for a in self.document_quiz_attempts if a.get("document_id") == doc_id and a.get("user_id") == user_id]
+        if not mine:
+            return None
+        return dict(max(mine, key=lambda a: a.get("created_at") or ""))
+
+    async def list_document_quiz_attempts(self, user_id: str) -> List[Dict[str, Any]]:
+        return [dict(a) for a in self.document_quiz_attempts if a.get("user_id") == user_id]
+
+    async def delete_document_quiz_attempts_by_user(self, user_id: str) -> int:
+        before = len(self.document_quiz_attempts)
+        self.document_quiz_attempts[:] = [
+            attempt for attempt in self.document_quiz_attempts
+            if attempt.get("user_id") != user_id
+        ]
+        return before - len(self.document_quiz_attempts)
+
+    # Teacher quiz methods (MIM — FR-QZ)
+    async def add_quiz(self, quiz_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        data["id"] = quiz_id
+        data["created_at"] = datetime.now().isoformat()
+        self.quizzes[quiz_id] = data
+        return data
+
+    async def get_quiz(self, quiz_id: str) -> Optional[Dict[str, Any]]:
+        return self.quizzes.get(quiz_id)
+
+    async def list_quizzes(self, filters: Dict[str, Any], limit: int = 500) -> List[Dict[str, Any]]:
+        matching = [q for q in self.quizzes.values() if self._matches(q, filters)]
+        return sorted(matching, key=lambda x: x.get("created_at", ""), reverse=True)[:limit]
+
+    async def update_quiz(self, quiz_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if quiz_id in self.quizzes:
+            self.quizzes[quiz_id].update(updates)
+            self.quizzes[quiz_id]["updated_at"] = datetime.now().isoformat()
+            return self.quizzes[quiz_id]
+        return None
+
+    async def delete_quiz(self, quiz_id: str) -> bool:
+        return self.quizzes.pop(quiz_id, None) is not None
+
+    async def add_quiz_attempt(self, attempt_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        data["id"] = attempt_id
+        data["created_at"] = datetime.now().isoformat()
+        self.quiz_attempts[attempt_id] = data
+        return data
+
+    async def get_quiz_attempt(self, attempt_id: str) -> Optional[Dict[str, Any]]:
+        return self.quiz_attempts.get(attempt_id)
+
+    async def list_quiz_attempts(self, filters: Dict[str, Any], limit: int = 5000) -> List[Dict[str, Any]]:
+        matching = [a for a in self.quiz_attempts.values() if self._matches(a, filters)]
+        return sorted(matching, key=lambda x: x.get("created_at", ""), reverse=True)[:limit]
+
+    async def update_quiz_attempt(self, attempt_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if attempt_id in self.quiz_attempts:
+            self.quiz_attempts[attempt_id].update(updates)
+            self.quiz_attempts[attempt_id]["updated_at"] = datetime.now().isoformat()
+            return self.quiz_attempts[attempt_id]
+        return None
+
+    async def delete_quiz_attempts(self, filters: Dict[str, Any]) -> int:
+        doomed = [aid for aid, a in self.quiz_attempts.items() if self._matches(a, filters)]
+        for aid in doomed:
+            del self.quiz_attempts[aid]
+        return len(doomed)

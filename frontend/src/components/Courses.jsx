@@ -73,7 +73,6 @@ function Courses({ onNavigate }) {
         <div className="max-w-6xl mx-auto">
           <div className="flex items-center justify-between mb-6">
             <div>
-              <p className="text-sm text-gray-500">FR-CRS-04 / FR-CRS-07</p>
               <h1 className="text-3xl font-bold">Courses</h1>
             </div>
             {hasRole("teacher", "admin") && (
@@ -84,7 +83,7 @@ function Courses({ onNavigate }) {
                   setForm({ title: "", code: "", description: "" });
                   setShowCreate(!showCreate);
                 }}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg"
+                className="px-4 py-2 bg-red-600 text-white rounded-lg"
               >
                 {showCreate ? "Cancel" : "Create Course"}
               </button>
