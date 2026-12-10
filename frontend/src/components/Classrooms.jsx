@@ -166,7 +166,7 @@ function Classrooms({ onNavigate }) {
                   : "Create a classroom as its teacher, or join with a code as a student. You can do both."}
               </p>
             </div>
-            {!classroomId && <div className="flex flex-col sm:flex-row gap-3">
+            {!classroomId && <div data-tour="classrooms-actions" className="flex flex-col sm:flex-row gap-3">
               <button type="button" onClick={() => setShowCreateForm((shown) => !shown)}
                 className="inline-flex items-center justify-center gap-2 px-5 py-3 bg-red-600 text-white rounded-xl font-semibold hover:bg-red-700">
                 <PlusIcon className="w-5 h-5" /> Create as teacher
