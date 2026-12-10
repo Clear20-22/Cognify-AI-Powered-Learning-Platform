@@ -755,6 +755,41 @@ class ApiService {
     return this.quizRequest('/analytics/topics');
   }
 
+  // ---- "Report a wrong question" (MIM — M6) ----
+  async questionReportRequest(path, { method = 'GET', body } = {}) {
+    const response = await this.authenticatedFetch(`${this.baseURL}/api/question-reports${path}`, {
+      method,
+      headers: this.authHeaders('Sign in to report a question'),
+      body: body && JSON.stringify(body)
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      if (response.status === 401) {
+        this.invalidateSession();
+        throw new Error('Your session expired. Please sign in again.');
+      }
+      const detail = data && (typeof data.detail === 'string' ? data.detail : data.detail?.[0]?.msg);
+      throw new Error(detail || `HTTP error! status: ${response.status}`);
+    }
+    return data;
+  }
+
+  // report: { source: 'practice' | 'quiz', source_id, question_id, reason, comment }
+  async reportQuestion(report) {
+    return this.questionReportRequest('', { method: 'POST', body: report });
+  }
+
+  async listQuestionReports(status = '') {
+    return this.questionReportRequest(status ? `?status=${encodeURIComponent(status)}` : '');
+  }
+
+  async reviewQuestionReport(reportId, status, note = '') {
+    return this.questionReportRequest(`/${encodeURIComponent(reportId)}`, {
+      method: 'PATCH',
+      body: { status, note }
+    });
+  }
+
   // Assignment API methods (FR-ASG-01..08)
   // `body` is either a plain object (sent as JSON) or FormData (multipart, for files).
   async assignmentRequest(path, { method = 'GET', body } = {}) {

@@ -33,3 +33,6 @@ router.include_router(assignments.router, tags=["Assignments"])
 # MIM — Teacher quizzes and topic analytics (FR-QZ-01..09, FR-ANL-03/04)
 from app.api.v1 import quizzes  # noqa: E402
 router.include_router(quizzes.router)
+# MIM — "Report a wrong question" on practice and quiz questions (M6)
+from app.api.v1 import question_reports  # noqa: E402
+router.include_router(question_reports.router)

@@ -1,12 +1,14 @@
 import React from "react";
 import { CheckCircleIcon, XCircleIcon } from "@heroicons/react/24/solid";
 import { DIFFICULTY_STYLES, formatDateTime } from "./format";
+import ReportQuestionButton from "./ReportQuestionButton";
 
 const barColor = (accuracy) =>
   accuracy >= 80 ? "bg-green-500" : accuracy >= 60 ? "bg-yellow-500" : "bg-red-500";
 
 // Score, topic-wise performance (FR-QZ-09) and — once the quiz has closed — every answer.
-function AttemptResult({ attempt, heading = "Your result", quizEndAt = null }) {
+// canReport: show "Report a wrong question" (M6) on each answer; off for a teacher's view.
+function AttemptResult({ attempt, heading = "Your result", quizEndAt = null, canReport = true }) {
   return (
     <div className="space-y-6">
       <section className="bg-white rounded-xl border border-gray-200 p-6">
@@ -80,6 +82,9 @@ function AttemptResult({ attempt, heading = "Your result", quizEndAt = null }) {
                   </ul>
                   {r.your_index == null && <p className="mt-1 text-sm text-gray-500">Not answered</p>}
                   {r.explanation && <p className="mt-2 text-sm text-gray-600">{r.explanation}</p>}
+                  {canReport && (
+                    <ReportQuestionButton source="quiz" sourceId={attempt.quiz_id} questionId={r.id} className="mt-2" />
+                  )}
                 </div>
               </div>
             </div>

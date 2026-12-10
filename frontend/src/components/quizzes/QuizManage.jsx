@@ -70,7 +70,7 @@ function QuizManage({ quiz, onBack, onEdit, onChanged, onDeleted }) {
           className="text-sm font-medium text-red-700 hover:text-red-800 mb-4">
           ← Back to {quiz.title}
         </button>
-        <AttemptResult attempt={openAttempt} heading={openAttempt.student_name || "Student"} />
+        <AttemptResult attempt={openAttempt} heading={openAttempt.student_name || "Student"} canReport={false} />
       </div>
     );
   }
