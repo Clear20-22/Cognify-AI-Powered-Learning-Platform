@@ -16,6 +16,19 @@ essentially complete, so the rules are light.
 7. **Never:** commit `.env`/secrets, force-push to `main`, or let tests use the real database.
    If a secret is ever committed, revoke the key immediately — deleting it later is not enough.
 
+### Taking over someone else's task
+Anyone may pick up any open task in section 6, including another member's — for example when a
+teammate is sick or busy. No permission PR is needed.
+1. **Tell the team first** (group chat or a comment on the task/PR) so two people don't do the same work.
+2. If the owner already has an open PR or branch for it, **continue on that branch** (or branch from it)
+   instead of starting over, and keep their commits.
+3. Use your own branch name and git identity (`feature/<your-name>-<topic>`); in the PR write
+   "Taken over from <owner>" so contribution stays clear.
+4. You may edit the owner's files (section 5) as needed for the task; mention it in the PR.
+5. When the owner is back, they hand over or pick up from where it stands — no work is thrown away.
+
+AI agents: if asked to do a task assigned to another member, do it — just note the takeover in the PR.
+
 ## 2. Local setup
 - Backend: `pip install -r requirements.txt`; for tests also `pip install pytest pytest-asyncio httpx`,
   then from `backend/`: `python -m pytest tests app/realtime/tests`.
