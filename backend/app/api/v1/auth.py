@@ -64,13 +64,19 @@ def _check_ip_limit(kind: str, request: Request, limit: int) -> str:
     return key
 
 
+def _cookie_secure() -> bool:
+    """Browsers drop SameSite=None cookies that are not Secure, so force Secure then (A5)."""
+    settings = get_settings()
+    return settings.REFRESH_COOKIE_SECURE or settings.REFRESH_COOKIE_SAMESITE.lower() == "none"
+
+
 def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
     settings = get_settings()
     response.set_cookie(
         key=settings.REFRESH_COOKIE_NAME,
         value=refresh_token,
         httponly=True,
-        secure=settings.REFRESH_COOKIE_SECURE,
+        secure=_cookie_secure(),
         samesite=settings.REFRESH_COOKIE_SAMESITE,
         max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
         path="/api/auth",
@@ -82,7 +88,7 @@ def _clear_refresh_cookie(response: Response) -> None:
     response.delete_cookie(
         key=settings.REFRESH_COOKIE_NAME,
         path="/api/auth",
-        secure=settings.REFRESH_COOKIE_SECURE,
+        secure=_cookie_secure(),
         samesite=settings.REFRESH_COOKIE_SAMESITE,
     )
 

@@ -93,3 +93,11 @@ def test_logout_revokes_current_refresh_cookie(test_client):
     logout = test_client.post("/api/auth/logout")
     assert logout.status_code == 200
     assert test_client.post("/api/auth/refresh").status_code == 401
+def test_samesite_none_cookie_is_always_secure(monkeypatch):
+    from app.api.v1.auth import _cookie_secure
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "REFRESH_COOKIE_SECURE", False)
+    monkeypatch.setattr(get_settings(), "REFRESH_COOKIE_SAMESITE", "none")
+    assert _cookie_secure() is True
+    monkeypatch.setattr(get_settings(), "REFRESH_COOKIE_SAMESITE", "lax")
+    assert _cookie_secure() is False
