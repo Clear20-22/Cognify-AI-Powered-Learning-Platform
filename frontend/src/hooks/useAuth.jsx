@@ -288,7 +288,7 @@ export function AuthProvider({ children }) {
         return { error: { message: getErrorMessage(data, "Could not request password reset") } };
       }
       return { error: null, message: data.message };
-    } catch (error) {
+    } catch {
       return { error: { message: "Network error. Please try again." } };
     }
   };
@@ -305,7 +305,7 @@ export function AuthProvider({ children }) {
         return { error: { message: getErrorMessage(data, "Could not verify email") } };
       }
       return { error: null, message: data.message };
-    } catch (error) {
+    } catch {
       return { error: { message: "Network error. Please try again." } };
     }
   };
