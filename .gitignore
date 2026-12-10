@@ -34,3 +34,6 @@ backend/__pycache__/
 *.njsproj
 *.sln
 *.sw?
+
+# python run.py virtual environment
+.venv/
