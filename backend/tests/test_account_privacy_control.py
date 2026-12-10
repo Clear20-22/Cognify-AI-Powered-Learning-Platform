@@ -73,7 +73,8 @@ def test_account_delete_requires_password_and_deactivates(test_client):
         headers=headers,
     )
     assert deleted.status_code == 204
-    assert test_client.get("/api/auth/me", headers=headers).status_code == 403
+    # Deletion bumps token_version (A5), so the old token is rejected outright
+    assert test_client.get("/api/auth/me", headers=headers).status_code == 401
     assert signin(test_client, "delete@test.com").status_code == 401
 
 

@@ -119,3 +119,19 @@ def test_new_email_action_routes_are_rate_limited(test_client, monkeypatch):
         json={"email": "rate-limit@test.com"},
     )
     assert blocked.status_code == 429
+
+
+def test_password_reset_ends_existing_sessions(test_client, sent_emails):
+    signup = test_client.post(
+        "/api/auth/signup",
+        json={"email": "reset-sessions@test.com", "password": PASSWORD, "fullName": "Reset User"},
+    )
+    old_token = signup.json()["access_token"]
+    test_client.post("/api/auth/password-reset/request", json={"email": "reset-sessions@test.com"})
+    reset_email = next(email for email in sent_emails if "Reset" in email["subject"])
+    test_client.post(
+        "/api/auth/password-reset/confirm",
+        json={"token": token_from_email(reset_email), "new_password": "NewSecure456"},
+    )
+    me = test_client.get("/api/auth/me", headers={"Authorization": f"Bearer {old_token}"})
+    assert me.status_code == 401

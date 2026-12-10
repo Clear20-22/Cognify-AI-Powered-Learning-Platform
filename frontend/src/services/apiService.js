@@ -33,11 +33,44 @@ export const adaptDocumentData = (rawDoc) => {
 class ApiService {
   constructor() {
     this.baseURL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+    this.refreshPromise = null;
+  }
+
+  async refreshAccessToken() {
+    if (!this.refreshPromise) {
+      this.refreshPromise = fetch(`${this.baseURL}/api/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+      }).then(async (response) => {
+        if (!response.ok) return null;
+        const data = await response.json();
+        localStorage.setItem('access_token', data.access_token);
+        return data.access_token;
+      }).finally(() => {
+        this.refreshPromise = null;
+      });
+    }
+    return this.refreshPromise;
+  }
+
+  async authenticatedFetch(url, options = {}) {
+    const headers = { ...(options.headers || {}) };
+    const token = localStorage.getItem('access_token');
+    if (token && token !== 'demo-token') {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    let response = await fetch(url, { ...options, headers, credentials: 'include' });
+    if (response.status !== 401) return response;
+
+    const newToken = await this.refreshAccessToken();
+    if (!newToken) return response;
+    headers.Authorization = `Bearer ${newToken}`;
+    return fetch(url, { ...options, headers, credentials: 'include' });
   }
 
   async sendMessage(message, userId, context = null, chatId = null) {
     try {
-      const response = await fetch(`${this.baseURL}/api/chat`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/chat`, {
         method: 'POST',
         headers: this.authHeaders('Sign in to use the AI chat'),
         body: JSON.stringify({
@@ -73,7 +106,7 @@ class ApiService {
   // Chat API methods
   async generateChat(userId, subject, difficulty = 'intermediate') {
     try {
-      const response = await fetch(`${this.baseURL}/api/chats/generate?user_id=${userId}&subject=${encodeURIComponent(subject)}&difficulty=${difficulty}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/chats/generate?user_id=${userId}&subject=${encodeURIComponent(subject)}&difficulty=${difficulty}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -93,7 +126,7 @@ class ApiService {
 
   async getChat(chatId) {
     try {
-      const response = await fetch(`${this.baseURL}/api/chats/${chatId}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/chats/${chatId}`, {
         method: 'GET',
         headers: this.authHeaders('Sign in to view your chats')
       });
@@ -111,7 +144,7 @@ class ApiService {
 
   async getUserChats(userId) {
     try {
-      const response = await fetch(`${this.baseURL}/api/users/${userId}/chats`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/users/${userId}/chats`, {
         method: 'GET',
         headers: this.authHeaders('Sign in to view your chats')
       });
@@ -130,7 +163,7 @@ class ApiService {
   // Exam API methods
   async generateExamFromChat(chatId, userId, numQuestions = 5) {
     try {
-      const response = await fetch(`${this.baseURL}/api/exams/generate-from-chat/${chatId}?user_id=${userId}&num_questions=${numQuestions}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/exams/generate-from-chat/${chatId}?user_id=${userId}&num_questions=${numQuestions}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -160,7 +193,7 @@ class ApiService {
       if (topic) params.append('topic', topic);
       if (chatId) params.append('chat_id', chatId);
 
-      const response = await fetch(`${this.baseURL}/api/exams/generate-by-topic?${params}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/exams/generate-by-topic?${params}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -180,7 +213,7 @@ class ApiService {
 
   async getExam(examId) {
     try {
-      const response = await fetch(`${this.baseURL}/api/exams/${examId}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/exams/${examId}`, {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json'
@@ -205,7 +238,7 @@ class ApiService {
         url += `?status=${status}`;
       }
 
-      const response = await fetch(url, {
+      const response = await this.authenticatedFetch(url, {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json'
@@ -230,7 +263,7 @@ class ApiService {
 
   async getChatExams(chatId) {
     try {
-      const response = await fetch(`${this.baseURL}/api/exams/chat/${chatId}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/exams/chat/${chatId}`, {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json'
@@ -250,7 +283,7 @@ class ApiService {
 
   async createExam(examData) {
     try {
-      const response = await fetch(`${this.baseURL}/api/exams/`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/exams/`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -271,7 +304,7 @@ class ApiService {
 
   async submitAnswer(examId, questionId, answer) {
     try {
-      const response = await fetch(`${this.baseURL}/api/exams/${examId}/submit-answer`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/exams/${examId}/submit-answer`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -296,7 +329,7 @@ class ApiService {
 
   async submitExam(data) {
     try {
-      const response = await fetch(`${this.baseURL}/api/exams/submit`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/exams/submit`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -317,7 +350,7 @@ class ApiService {
 
   async saveExamProgress(examId, answers) {
     try {
-      const response = await fetch(`${this.baseURL}/api/exams/progress`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/exams/progress`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -341,7 +374,7 @@ class ApiService {
 
   async completeExam(examId) {
     try {
-      const response = await fetch(`${this.baseURL}/api/exams/${examId}/complete`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/exams/${examId}/complete`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -361,7 +394,7 @@ class ApiService {
 
   async deleteExam(examId) {
     try {
-      const response = await fetch(`${this.baseURL}/api/exams/${examId}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/exams/${examId}`, {
         method: 'DELETE',
         headers: {
           'Content-Type': 'application/json'
@@ -410,7 +443,7 @@ class ApiService {
 
   async saveNote(userId, content, chatId = null, pdfName = null, tags = [], topic = null) {
     try {
-      const response = await fetch(`${this.baseURL}/api/notes`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/notes`, {
         method: 'POST',
         headers: this.notesHeaders(),
         body: JSON.stringify({
@@ -435,7 +468,7 @@ class ApiService {
 
   async getNote(noteId) {
     try {
-      const response = await fetch(`${this.baseURL}/api/notes/${noteId}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/notes/${noteId}`, {
         method: 'GET',
         headers: this.notesHeaders()
       });
@@ -456,7 +489,7 @@ class ApiService {
       return { user_id: userId, total: 0, notes: [] };
     }
     try {
-      const response = await fetch(`${this.baseURL}/api/notes/users/${userId}/notes?limit=${limit}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/notes/users/${userId}/notes?limit=${limit}`, {
         method: 'GET',
         headers: this.notesHeaders()
       });
@@ -474,7 +507,7 @@ class ApiService {
 
   async updateNote(noteId, updates) {
     try {
-      const response = await fetch(`${this.baseURL}/api/notes/${noteId}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/notes/${noteId}`, {
         method: 'PATCH',
         headers: this.notesHeaders(),
         body: JSON.stringify(updates)
@@ -493,7 +526,7 @@ class ApiService {
 
   async deleteNote(noteId) {
     try {
-      const response = await fetch(`${this.baseURL}/api/notes/${noteId}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/notes/${noteId}`, {
         method: 'DELETE',
         headers: this.notesHeaders()
       });
@@ -512,7 +545,7 @@ class ApiService {
 
   // Admin API methods (FR-AUTH-09) — the backend allows these for admins only
   async adminRequest(path, options = {}) {
-    const response = await fetch(`${this.baseURL}/api/users${path}`, {
+    const response = await this.authenticatedFetch(`${this.baseURL}/api/users${path}`, {
       ...options,
       headers: this.authHeaders()
     });
@@ -584,7 +617,7 @@ class ApiService {
     form.append('file', file);
     const headers = this.authHeaders('Sign in as an admin to import students');
     delete headers['Content-Type'];
-    const response = await fetch(`${this.baseURL}/api/users/institution/students/import`, {
+    const response = await this.authenticatedFetch(`${this.baseURL}/api/users/institution/students/import`, {
       method: 'POST',
       headers,
       body: form
@@ -601,7 +634,7 @@ class ApiService {
   }
 
   async classroomRequest(path, { method = 'GET', body } = {}) {
-    const response = await fetch(`${this.baseURL}/api/classrooms${path}`, {
+    const response = await this.authenticatedFetch(`${this.baseURL}/api/classrooms${path}`, {
       method,
       headers: this.authHeaders('Sign in to use classrooms'),
       body: body && JSON.stringify(body)
@@ -647,7 +680,7 @@ class ApiService {
 
   // Teacher quiz API methods (MIM — FR-QZ-01..09, FR-ANL-03/04)
   async quizRequest(path, { method = 'GET', body } = {}) {
-    const response = await fetch(`${this.baseURL}/api/quizzes${path}`, {
+    const response = await this.authenticatedFetch(`${this.baseURL}/api/quizzes${path}`, {
       method,
       headers: this.authHeaders('Sign in to use quizzes'),
       body: body && JSON.stringify(body)
@@ -729,7 +762,7 @@ class ApiService {
     if (body instanceof FormData) {
       delete headers['Content-Type']; // the browser sets the multipart boundary
     }
-    const response = await fetch(`${this.baseURL}/api/assignments${path}`, {
+    const response = await this.authenticatedFetch(`${this.baseURL}/api/assignments${path}`, {
       method,
       headers,
       body: body instanceof FormData ? body : body && JSON.stringify(body)
@@ -796,7 +829,7 @@ class ApiService {
   async downloadAssignmentFile(path, filename) {
     const headers = this.authHeaders('Sign in to download files');
     delete headers['Content-Type'];
-    const response = await fetch(`${this.baseURL}/api/assignments${path}`, { headers });
+    const response = await this.authenticatedFetch(`${this.baseURL}/api/assignments${path}`, { headers });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       if (response.status === 401) this.invalidateSession();
@@ -843,7 +876,7 @@ class ApiService {
         headers['Authorization'] = `Bearer ${token}`;
       }
       
-      const response = await fetch(`${this.baseURL}/api/documents/upload?user_id=${userId}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/documents/upload?user_id=${userId}`, {
         method: 'POST',
         headers: headers,
         body: formData
@@ -869,7 +902,7 @@ class ApiService {
         headers['Authorization'] = `Bearer ${token}`;
       }
       
-      const response = await fetch(`${this.baseURL}/api/documents/?user_id=${userId}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/documents/?user_id=${userId}`, {
         method: 'GET',
         headers: headers
       });
@@ -894,7 +927,7 @@ class ApiService {
         headers['Authorization'] = `Bearer ${token}`;
       }
       
-      const response = await fetch(`${this.baseURL}/api/documents/${docId}?user_id=${userId}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/documents/${docId}?user_id=${userId}`, {
         method: 'GET',
         headers: headers
       });
@@ -919,7 +952,7 @@ class ApiService {
         headers['Authorization'] = `Bearer ${token}`;
       }
       
-      const response = await fetch(`${this.baseURL}/api/documents/${docId}?user_id=${userId}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/documents/${docId}?user_id=${userId}`, {
         method: 'DELETE',
         headers: headers
       });
@@ -943,7 +976,7 @@ class ApiService {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const response = await fetch(`${this.baseURL}/api/documents/${docId}/ask?user_id=${userId}`, {
+    const response = await this.authenticatedFetch(`${this.baseURL}/api/documents/${docId}/ask?user_id=${userId}`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ question })
@@ -968,7 +1001,7 @@ class ApiService {
         headers['Authorization'] = `Bearer ${token}`;
       }
       
-      const response = await fetch(`${this.baseURL}/api/documents/${docId}/process?user_id=${userId}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/documents/${docId}/process?user_id=${userId}`, {
         method: 'POST',
         headers: headers,
         body: JSON.stringify({ action, options })
@@ -1003,7 +1036,7 @@ class ApiService {
       
       console.log('💾 Submitting quiz for doc:', docId, 'with', Object.keys(userAnswers).length, 'answers');
       
-      const response = await fetch(`${this.baseURL}/api/documents/${docId}/quiz/submit?user_id=${userId}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/documents/${docId}/quiz/submit?user_id=${userId}`, {
         method: 'POST',
         headers: headers,
         body: JSON.stringify({
@@ -1038,7 +1071,7 @@ class ApiService {
   }
 
   async courseRequest(path, options = {}) {
-    const response = await fetch(`${this.baseURL}${path}`, options);
+    const response = await this.authenticatedFetch(`${this.baseURL}${path}`, options);
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       throw new Error(data.detail || `HTTP error! status: ${response.status}`);
@@ -1123,7 +1156,7 @@ class ApiService {
   }
 
   async downloadCourseMaterial(courseId, materialId, filename) {
-    const response = await fetch(
+    const response = await this.authenticatedFetch(
       `${this.baseURL}/api/courses/${courseId}/materials/${materialId}/download`,
       { headers: this.getCourseAuthHeaders() }
     );
@@ -1152,7 +1185,7 @@ class ApiService {
       
       console.log('🔍 Fetching latest quiz attempt for doc:', docId);
       
-      const response = await fetch(`${this.baseURL}/api/documents/${docId}/quiz/latest?user_id=${userId}`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/documents/${docId}/quiz/latest?user_id=${userId}`, {
         method: 'GET',
         headers: headers
       });
@@ -1180,7 +1213,7 @@ class ApiService {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetch(`${this.baseURL}/api/chat`, {
+      const response = await this.authenticatedFetch(`${this.baseURL}/api/chat`, {
         method: 'POST',
         headers: this.authHeaders('Sign in to use the AI chat'),
         signal: controller.signal,
