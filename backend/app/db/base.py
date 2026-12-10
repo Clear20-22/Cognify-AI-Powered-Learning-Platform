@@ -138,6 +138,9 @@ class IDataStore(ABC):
     async def add_classroom_student(self, classroom_id: str, student_id: str) -> Optional[Dict[str, Any]]: ...
 
     @abstractmethod
+    async def remove_classroom_student(self, classroom_id: str, student_id: str) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
     async def add_classroom_announcement(self, announcement_id: str, data: Dict[str, Any]) -> Dict[str, Any]: ...
 
     @abstractmethod
@@ -435,6 +438,13 @@ class MongoDataStore(BaseRepository, IDataStore):
         await self.db["classrooms"].update_one(
             {"_id": classroom_id},
             {"$addToSet": {"student_ids": student_id}}
+        )
+        return await self.get_classroom(classroom_id)
+
+    async def remove_classroom_student(self, classroom_id: str, student_id: str) -> Optional[Dict]:
+        await self.db["classrooms"].update_one(
+            {"_id": classroom_id},
+            {"$pull": {"student_ids": student_id}}
         )
         return await self.get_classroom(classroom_id)
 

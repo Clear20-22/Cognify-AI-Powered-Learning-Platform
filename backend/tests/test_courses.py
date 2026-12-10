@@ -13,7 +13,6 @@ def make_user(client, email, role="student"):
         "password": PASSWORD,
         "fullName": email.split("@")[0],
         "role": role,
-        "consent": True,
     })
     assert response.status_code == 200, response.text
     data = response.json()

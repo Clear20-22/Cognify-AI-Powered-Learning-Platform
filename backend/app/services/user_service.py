@@ -251,6 +251,33 @@ class UserService:
         if not verify_password(password, hashed_password):
             raise ValueError("Password is incorrect")
 
+        # Teacher-owned courses and classrooms hold other people's work, so they are
+        # not deleted silently; the owner must delete or hand them over first.
+        owned_courses = [
+            c for c in await self.data_store.list_courses(limit=10000)
+            if c.get("owner_id") == user_id
+        ]
+        owned_classrooms = await self.data_store.list_classrooms({"teacher_id": user_id}, limit=10000)
+        if owned_courses or owned_classrooms:
+            raise ValueError(
+                f"You still own {len(owned_courses)} course(s) and {len(owned_classrooms)} classroom(s). "
+                "Delete them or ask an admin to transfer them before deleting your account."
+            )
+
+        # Remove the user from every course and classroom they joined
+        for course in await self.data_store.list_courses(limit=10000):
+            enrolled = course.get("enrolled_student_ids") or []
+            if user_id in enrolled:
+                await self.data_store.update_course(
+                    str(course.get("id") or course.get("_id")),
+                    {"enrolled_student_ids": [sid for sid in enrolled if sid != user_id]},
+                )
+        for classroom in await self.data_store.list_classrooms({}, limit=10000):
+            if user_id in (classroom.get("student_ids") or []):
+                await self.data_store.remove_classroom_student(
+                    str(classroom.get("id") or classroom.get("_id")), user_id
+                )
+
         notes = await self.data_store.get_user_notes(user_id, limit=10000)
         for note in notes:
             await self.data_store.delete_note(str(note.get("id") or note.get("_id")))
@@ -287,10 +314,23 @@ class UserService:
                 "hashed_password": hash_password(generate_uuid()),
                 "refresh_token_hash": None,
                 "refresh_token_expires_at": None,
+                "refresh_sessions": [],
                 "token_version": int(user.get("token_version", 0)) + 1,
             },
         )
         return True
+
+    async def record_consent(self, user_id: str) -> Optional[Dict[str, Any]]:
+        """Record that the user accepted the current Privacy Policy and Terms (A6)."""
+        return await self.data_store.update_user(
+            user_id,
+            {
+                "consent": True,
+                "consent_source": "user",
+                "consent_version": get_settings().CONSENT_VERSION,
+                "consent_accepted_at": datetime.now().isoformat(),
+            },
+        )
 
     async def export_account(self, user_id: str) -> Dict[str, Any]:
         """Export account-owned data in one portable JSON structure (A6)."""
@@ -340,7 +380,8 @@ class UserService:
         role: UserRole = UserRole.STUDENT,
         self_signup: bool = False,
         teacher_invite_code: Optional[str] = None,
-        consent: bool = False
+        consent: bool = False,
+        created_by_admin: bool = False
     ) -> Dict[str, Any]:
         """
         Create a new user with email and password.
@@ -362,8 +403,11 @@ class UserService:
             existing_user = await self.data_store.get_user_by_email(email)
             if existing_user:
                 raise ValueError("Email already registered")
-            if not consent:
+            # Admin-created accounts have not seen the policy yet: they are asked at
+            # first sign-in instead of getting a consent record nobody gave (A6).
+            if not consent and not created_by_admin:
                 raise ValueError("You must accept the Privacy Policy and Terms of Service")
+            consent_given = bool(consent) and not created_by_admin
 
             teacher_request = None
             if email.lower() in _admin_emails():
@@ -391,9 +435,10 @@ class UserService:
                 "role": UserRole(role).value,
                 "created_at": datetime.now().isoformat(),
                 "is_active": True,
-                "consent": True,
-                "consent_version": get_settings().CONSENT_VERSION,
-                "consent_accepted_at": datetime.now().isoformat(),
+                "consent": consent_given,
+                "consent_source": "user" if consent_given else "admin",
+                "consent_version": get_settings().CONSENT_VERSION if consent_given else None,
+                "consent_accepted_at": datetime.now().isoformat() if consent_given else None,
                 "email_verified": False,
                 "email_verification_token_hash": None,
                 "email_verification_expires_at": None,

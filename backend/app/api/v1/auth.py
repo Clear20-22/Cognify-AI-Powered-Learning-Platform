@@ -78,7 +78,8 @@ def _current_user_response(user: dict) -> CurrentUserResponse:
         role=user["role"],
         is_active=user.get("is_active", True),
         created_at=_iso(user.get("created_at")),
-        teacher_request=user.get("teacher_request")
+        teacher_request=user.get("teacher_request"),
+        consent_required=user.get("consent") is False,
     )
 
 
@@ -170,6 +171,19 @@ async def sign_in(
 async def get_me(current_user: dict = Depends(get_current_active_user)):
     """Get the authenticated user's own profile, including role."""
     return _current_user_response(current_user)
+
+
+@router.post("/consent", response_model=CurrentUserResponse)
+async def accept_consent(
+    current_user: dict = Depends(get_current_active_user),
+    user_service: UserService = Depends(get_user_service)
+):
+    """Accept the Privacy Policy and Terms (A6), e.g. for an admin-created account."""
+    user_id = str(current_user.get("id") or current_user.get("_id"))
+    user = await user_service.record_consent(user_id)
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    return _current_user_response(user)
 
 
 @router.patch("/me", response_model=CurrentUserResponse)

@@ -46,6 +46,7 @@ export function AuthProvider({ children }) {
           role: data.role,
           createdAt: data.created_at,
           teacherRequest: data.teacher_request || null,
+          consentRequired: Boolean(data.consent_required),
         };
         setUser(refreshed);
         localStorage.setItem("user", JSON.stringify(refreshed));
@@ -208,6 +209,24 @@ export function AuthProvider({ children }) {
   };
 
   // Update the signed-in user's own name (FR-AUTH-10)
+  // Accept the Privacy Policy and Terms for an admin-created account (A6)
+  const acceptConsent = async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/consent`, {
+        method: "POST",
+        headers: getAuthHeader(),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) return { error: { message: getErrorMessage(data, "Could not save your consent") } };
+      const updated = { ...user, consentRequired: false };
+      setUser(updated);
+      localStorage.setItem("user", JSON.stringify(updated));
+      return { error: null };
+    } catch {
+      return { error: { message: "Network error. Please try again." } };
+    }
+  };
+
   const updateProfile = async (fullName) => {
     try {
       const response = await fetch(`${API_URL}/api/auth/me`, {
@@ -383,6 +402,7 @@ export function AuthProvider({ children }) {
   const isDemo = Boolean(user?.id?.startsWith("demo-"));
 
   const value = {
+    acceptConsent,
     user,
     loading,
     role,

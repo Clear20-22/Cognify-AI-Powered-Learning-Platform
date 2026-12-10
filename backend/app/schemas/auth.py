@@ -117,6 +117,9 @@ class CurrentUserResponse(BaseModel):
     teacher_request: Optional[str] = Field(
         None, description="'pending' or 'declined' when a teacher sign-up awaits/was refused approval (A4)"
     )
+    consent_required: bool = Field(
+        False, description="True when an admin-created account still has to accept the policy (A6)"
+    )
 
 
 class ProfileUpdateRequest(BaseModel):

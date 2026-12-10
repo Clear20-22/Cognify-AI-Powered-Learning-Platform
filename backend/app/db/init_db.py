@@ -246,6 +246,12 @@ class InMemoryDataStore(IDataStore):
             classroom["student_ids"].append(student_id)
         return classroom
 
+    async def remove_classroom_student(self, classroom_id: str, student_id: str) -> Optional[Dict[str, Any]]:
+        classroom = self.classrooms.get(classroom_id)
+        if classroom is not None and student_id in classroom.get("student_ids", []):
+            classroom["student_ids"].remove(student_id)
+        return classroom
+
     async def add_classroom_announcement(self, announcement_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
         data["id"] = announcement_id
         data["created_at"] = datetime.now().isoformat()

@@ -48,7 +48,7 @@ async def create_user(
             password=temp_password,
             full_name=user_name,
             role=request.role,
-            consent=True,
+            created_by_admin=True,
         )
 
         return {
@@ -205,7 +205,7 @@ async def import_institution_students(
                 password=temp_password,
                 full_name=name,
                 role=UserRole.STUDENT,
-                consent=True,
+                created_by_admin=True,
             )
             user_id = result["user"]["id"]
             await user_service.update_user(user_id, {"department": department})
