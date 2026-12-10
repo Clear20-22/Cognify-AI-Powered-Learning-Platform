@@ -15,6 +15,7 @@ class SignUpRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128, description="User password (min 8 chars, upper + lower + digit)")
     fullName: str = Field(..., min_length=1, max_length=100, description="User full name")
     role: UserRole = Field(default=UserRole.STUDENT, description="Account role: student or teacher")
+    consent: bool = Field(..., description="Accepted Privacy Policy and Terms of Service")
     teacherInviteCode: Optional[str] = Field(
         None, max_length=64,
         description="Optional institution invite code; without it a teacher sign-up waits for admin approval (A4)"
@@ -38,6 +39,13 @@ class SignUpRequest(BaseModel):
     def check_role(cls, value: UserRole) -> UserRole:
         if value not in SELF_REGISTER_ROLES:
             raise ValueError("Role must be 'student' or 'teacher'")
+        return value
+
+    @field_validator("consent")
+    @classmethod
+    def check_consent(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("You must accept the Privacy Policy and Terms of Service")
         return value
 
     model_config = ConfigDict(
@@ -113,6 +121,9 @@ class CurrentUserResponse(BaseModel):
     teacher_request: Optional[str] = Field(
         None, description="'pending' or 'declined' when a teacher sign-up awaits/was refused approval (A4)"
     )
+    consent_required: bool = Field(
+        False, description="True when an admin-created account still has to accept the policy (A6)"
+    )
 
 
 class ProfileUpdateRequest(BaseModel):
@@ -140,6 +151,10 @@ class ChangePasswordRequest(BaseModel):
     @classmethod
     def check_new_password(cls, value: str) -> str:
         return validate_password_strength(value)
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str = Field(..., max_length=128)
 
 
 class PasswordResetRequest(BaseModel):

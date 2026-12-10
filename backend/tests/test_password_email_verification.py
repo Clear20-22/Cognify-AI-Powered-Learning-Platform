@@ -27,7 +27,7 @@ def token_from_email(sent_email):
 def test_signup_issues_verification_email(test_client, sent_emails):
     response = test_client.post(
         "/api/auth/signup",
-        json={"email": "verify@test.com", "password": PASSWORD, "fullName": "Verify User"},
+        json={"email": "verify@test.com", "password": PASSWORD, "fullName": "Verify User", "consent": True},
     )
     assert response.status_code == 200
     assert len(sent_emails) == 1
@@ -38,7 +38,7 @@ def test_signup_issues_verification_email(test_client, sent_emails):
 def test_email_verification_token_verifies_account(test_client, sent_emails):
     test_client.post(
         "/api/auth/signup",
-        json={"email": "verified@test.com", "password": PASSWORD, "fullName": "Verified User"},
+        json={"email": "verified@test.com", "password": PASSWORD, "fullName": "Verified User", "consent": True},
     )
     token = token_from_email(sent_emails[0])
 
@@ -72,7 +72,7 @@ def test_password_reset_request_does_not_reveal_unknown_email(test_client, sent_
 def test_password_reset_changes_password(test_client, sent_emails):
     test_client.post(
         "/api/auth/signup",
-        json={"email": "reset@test.com", "password": PASSWORD, "fullName": "Reset User"},
+        json={"email": "reset@test.com", "password": PASSWORD, "fullName": "Reset User", "consent": True},
     )
     test_client.post(
         "/api/auth/password-reset/request",

@@ -99,6 +99,23 @@ def _parse_time(value: Optional[str]) -> Optional[datetime]:
         return None
 
 
+def _json_safe(value: Any) -> Any:
+    """Convert Mongo/ObjectId/datetime values into JSON-safe export values."""
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, tuple):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, (datetime,)):
+        return value.isoformat()
+    if isinstance(value, (bytes, bytearray)):
+        return None
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
+
+
 class UserService:
     """Service for handling user operations."""
 
@@ -151,6 +168,9 @@ class UserService:
                 "auth_provider": "google",
                 "google_subject": claims.get("sub"),
                 "email_verified": True,
+                # Google sign-up skips the consent checkbox, so ask at first sign-in (A6)
+                "consent": False,
+                "consent_source": "google",
                 "preferences": {},
                 "learning_stats": {},
             }
@@ -345,6 +365,84 @@ class UserService:
         safe_user["role"] = get_user_role(user).value
         return safe_user
 
+    async def delete_account(self, user_id: str, password: str) -> bool:
+        """Deactivate and scrub the authenticated user's account (A6)."""
+        user = await self.data_store.get_user(user_id)
+        if not user:
+            return False
+        hashed_password = user.get("hashed_password") or user.get("password", "")
+        if not verify_password(password, hashed_password):
+            raise ValueError("Password is incorrect")
+
+        # Teacher-owned courses and classrooms hold other people's work, so they are
+        # not deleted silently; the owner must delete or hand them over first.
+        owned_courses = [
+            c for c in await self.data_store.list_courses(limit=10000)
+            if c.get("owner_id") == user_id
+        ]
+        owned_classrooms = await self.data_store.list_classrooms({"teacher_id": user_id}, limit=10000)
+        if owned_courses or owned_classrooms:
+            raise ValueError(
+                f"You still own {len(owned_courses)} course(s) and {len(owned_classrooms)} classroom(s). "
+                "Delete them or ask an admin to transfer them before deleting your account."
+            )
+
+        # Remove the user from every course and classroom they joined
+        for course in await self.data_store.list_courses(limit=10000):
+            enrolled = course.get("enrolled_student_ids") or []
+            if user_id in enrolled:
+                await self.data_store.update_course(
+                    str(course.get("id") or course.get("_id")),
+                    {"enrolled_student_ids": [sid for sid in enrolled if sid != user_id]},
+                )
+        for classroom in await self.data_store.list_classrooms({}, limit=10000):
+            if user_id in (classroom.get("student_ids") or []):
+                await self.data_store.remove_classroom_student(
+                    str(classroom.get("id") or classroom.get("_id")), user_id
+                )
+
+        notes = await self.data_store.get_user_notes(user_id, limit=10000)
+        for note in notes:
+            await self.data_store.delete_note(str(note.get("id") or note.get("_id")))
+
+        if hasattr(self.data_store, "delete_chats_by_user"):
+            await self.data_store.delete_chats_by_user(user_id)
+
+        exams = await self.data_store.get_user_exams(user_id)
+        for exam in exams:
+            await self.data_store.delete_exam(str(exam.get("id") or exam.get("_id")))
+
+        documents = await self.data_store.list_documents(user_id, limit=10000)
+        for document in documents:
+            for file_key in ("gridfs_id", "file_id"):
+                file_id = document.get(file_key)
+                if file_id:
+                    await self.data_store.delete_document_file(str(file_id))
+            await self.data_store.delete_document(str(document.get("id") or document.get("_id")), user_id)
+
+        await self.data_store.delete_quiz_attempts({"user_id": user_id})
+        await self.data_store.delete_quiz_attempts({"student_id": user_id})
+        await self.data_store.delete_submissions({"user_id": user_id})
+        await self.data_store.delete_submissions({"student_id": user_id})
+        await self.data_store.delete_document_quiz_attempts_by_user(user_id)
+        await self.data_store.delete_ai_usage_by_user(user_id)
+
+        await self.data_store.update_user(
+            user_id,
+            {
+                "is_active": False,
+                "deleted_at": datetime.now().isoformat(),
+                "full_name": "Deleted User",
+                "email": f"deleted-{generate_uuid()}@deleted.invalid",
+                "hashed_password": hash_password(generate_uuid()),
+                "refresh_token_hash": None,
+                "refresh_token_expires_at": None,
+                "refresh_sessions": [],
+                "token_version": int(user.get("token_version", 0)) + 1,
+            },
+        )
+        return True
+
     async def issue_refresh_token(self, user_id: str) -> str:
         """Create one opaque refresh token and store only its hash."""
         token = create_url_token()
@@ -507,6 +605,58 @@ class UserService:
         )
         return True
 
+    async def record_consent(self, user_id: str) -> Optional[Dict[str, Any]]:
+        """Record that the user accepted the current Privacy Policy and Terms (A6)."""
+        return await self.data_store.update_user(
+            user_id,
+            {
+                "consent": True,
+                "consent_source": "user",
+                "consent_version": get_settings().CONSENT_VERSION,
+                "consent_accepted_at": datetime.now().isoformat(),
+            },
+        )
+
+    async def export_account(self, user_id: str) -> Dict[str, Any]:
+        """Export account-owned data in one portable JSON structure (A6)."""
+        user = await self.data_store.get_user(user_id)
+        if not user:
+            raise ValueError("User not found")
+
+        safe_user = self._safe(user)
+        notes = await self.data_store.get_user_notes(user_id, limit=10000)
+        chats = await self.data_store.get_user_chats(user_id)
+        exams = await self.data_store.get_user_exams(user_id)
+        documents = await self.data_store.list_documents(user_id, limit=10000)
+        quiz_attempts = await self.data_store.list_quiz_attempts({"user_id": user_id}, limit=10000)
+        quiz_attempts += await self.data_store.list_quiz_attempts({"student_id": user_id}, limit=10000)
+        submissions = await self.data_store.list_submissions({"user_id": user_id}, limit=10000)
+        submissions += await self.data_store.list_submissions({"student_id": user_id}, limit=10000)
+        document_quiz_attempts = await self.data_store.list_document_quiz_attempts(user_id)
+        ai_usage = await self.data_store.list_ai_usage(user_id)
+
+        return {
+            "exported_at": _json_safe(datetime.now()),
+            "profile": {
+                "id": _json_safe(safe_user.get("id") or safe_user.get("_id")),
+                "email": _json_safe(safe_user.get("email")),
+                "full_name": _json_safe(safe_user.get("full_name")),
+                "role": _json_safe(safe_user.get("role")),
+                "created_at": _json_safe(safe_user.get("created_at")),
+                "consent": _json_safe(safe_user.get("consent")),
+                "consent_version": _json_safe(safe_user.get("consent_version")),
+                "consent_accepted_at": _json_safe(safe_user.get("consent_accepted_at")),
+            },
+            "notes": [_json_safe(sanitize_dict(note)) for note in notes],
+            "chats": [_json_safe(sanitize_dict(chat)) for chat in chats],
+            "exams": [_json_safe(sanitize_dict(exam)) for exam in exams],
+            "documents": [_json_safe(sanitize_dict(document)) for document in documents],
+            "quiz_attempts": [_json_safe(attempt) for attempt in quiz_attempts],
+            "submissions": [_json_safe(submission) for submission in submissions],
+            "document_quiz_attempts": [_json_safe(attempt) for attempt in document_quiz_attempts],
+            "ai_usage": [_json_safe(record) for record in ai_usage],
+        }
+
     async def create_user(
         self,
         email: str,
@@ -514,7 +664,9 @@ class UserService:
         full_name: str,
         role: UserRole = UserRole.STUDENT,
         self_signup: bool = False,
-        teacher_invite_code: Optional[str] = None
+        teacher_invite_code: Optional[str] = None,
+        consent: bool = False,
+        created_by_admin: bool = False
     ) -> Dict[str, Any]:
         """
         Create a new user with email and password.
@@ -536,6 +688,11 @@ class UserService:
             existing_user = await self.data_store.get_user_by_email(email)
             if existing_user:
                 raise ValueError("Email already registered")
+            # Admin-created accounts have not seen the policy yet: they are asked at
+            # first sign-in instead of getting a consent record nobody gave (A6).
+            if not consent and not created_by_admin:
+                raise ValueError("You must accept the Privacy Policy and Terms of Service")
+            consent_given = bool(consent) and not created_by_admin
 
             teacher_request = None
             if email.lower() in _admin_emails():
@@ -563,6 +720,10 @@ class UserService:
                 "role": UserRole(role).value,
                 "created_at": datetime.now().isoformat(),
                 "is_active": True,
+                "consent": consent_given,
+                "consent_source": "user" if consent_given else "admin",
+                "consent_version": get_settings().CONSENT_VERSION if consent_given else None,
+                "consent_accepted_at": datetime.now().isoformat() if consent_given else None,
                 "token_version": 0,
                 "email_verified": False,
                 "email_verification_token_hash": None,

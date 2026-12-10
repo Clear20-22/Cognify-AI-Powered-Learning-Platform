@@ -5,6 +5,7 @@ Authentication Routes - Sign up, sign in, and own-account endpoints
 from datetime import datetime
 from typing import Any, Optional
 from fastapi import APIRouter, HTTPException, status, Depends, Request, Response
+from fastapi.responses import JSONResponse
 import logging
 from app.schemas.auth import (
     SignUpRequest,
@@ -13,6 +14,7 @@ from app.schemas.auth import (
     CurrentUserResponse,
     ProfileUpdateRequest,
     ChangePasswordRequest,
+    DeleteAccountRequest,
     GoogleSignInRequest,
     PasswordResetRequest,
     PasswordResetConfirmRequest,
@@ -106,7 +108,8 @@ def _current_user_response(user: dict) -> CurrentUserResponse:
         role=user["role"],
         is_active=user.get("is_active", True),
         created_at=_iso(user.get("created_at")),
-        teacher_request=user.get("teacher_request")
+        teacher_request=user.get("teacher_request"),
+        consent_required=user.get("consent") is False,
     )
 
 
@@ -131,6 +134,7 @@ async def sign_up(
             password=request.password,
             full_name=request.fullName,
             role=request.role,
+            consent=request.consent,
             self_signup=True,
             teacher_invite_code=request.teacherInviteCode
         )
@@ -284,6 +288,19 @@ async def get_me(current_user: dict = Depends(get_current_active_user)):
     return _current_user_response(current_user)
 
 
+@router.post("/consent", response_model=CurrentUserResponse)
+async def accept_consent(
+    current_user: dict = Depends(get_current_active_user),
+    user_service: UserService = Depends(get_user_service)
+):
+    """Accept the Privacy Policy and Terms (A6), e.g. for an admin-created account."""
+    user_id = str(current_user.get("id") or current_user.get("_id"))
+    user = await user_service.record_consent(user_id)
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    return _current_user_response(user)
+
+
 @router.patch("/me", response_model=CurrentUserResponse)
 async def update_me(
     request: ProfileUpdateRequest,
@@ -333,6 +350,37 @@ async def change_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
+
+
+@router.get("/export")
+async def export_account(
+    current_user: dict = Depends(get_current_active_user),
+    user_service: UserService = Depends(get_user_service),
+):
+    """Download a portable JSON export of the account owner's data (A6)."""
+    user_id = str(current_user.get("id") or current_user.get("_id"))
+    try:
+        export = await user_service.export_account(user_id)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    return JSONResponse(
+        content=export,
+        headers={"Content-Disposition": 'attachment; filename="cognify-account-export.json"'},
+    )
+
+
+@router.post("/delete", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_account(
+    request: DeleteAccountRequest,
+    current_user: dict = Depends(get_current_active_user),
+    user_service: UserService = Depends(get_user_service),
+):
+    """Deactivate and scrub the current account after password confirmation (A6)."""
+    user_id = str(current_user.get("id") or current_user.get("_id"))
+    try:
+        await user_service.delete_account(user_id, request.password)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.post("/password-reset/request")

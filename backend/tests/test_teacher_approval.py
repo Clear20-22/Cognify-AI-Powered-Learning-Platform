@@ -10,7 +10,7 @@ ADMIN_EMAIL = "admin@test.com"
 
 
 def signup(client, email, role="student", code=None):
-    body = {"email": email, "password": PASSWORD, "fullName": "Approval Test", "role": role}
+    body = {"email": email, "password": PASSWORD, "fullName": "Approval Test", "role": role, "consent": True}
     if code is not None:
         body["teacherInviteCode"] = code
     return client.post("/api/auth/signup", json=body)

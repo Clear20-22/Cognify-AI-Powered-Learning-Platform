@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     REFRESH_COOKIE_NAME: str = "cognify_refresh"
     REFRESH_COOKIE_SECURE: bool = False
     REFRESH_COOKIE_SAMESITE: str = "lax"
+    CONSENT_VERSION: str = "2026-12-09"
 
     # Access Control (RBAC)
     # Comma-separated emails that are granted the admin role on sign-up/sign-in.
