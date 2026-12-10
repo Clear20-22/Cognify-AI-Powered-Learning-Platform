@@ -286,3 +286,33 @@ async def test_payment_status_is_private_to_the_owner():
 
     with pytest.raises(PaymentNotFoundError):
         await service.get_payment_status(payment_id, "another-student")
+
+
+@pytest.mark.asyncio
+async def test_replaying_an_older_payment_never_shortens_a_newer_subscription(monkeypatch):
+    store = InMemoryDataStore()
+    await store.add_user("student-1", {"email": "student@example.test"})
+    service = PaymentService(store, SandboxSettings())
+    first_id, second_id = "a" * 32, "b" * 32
+    for pid in (first_id, second_id):
+        await store.add_payment(pid, payment_record(pid))
+
+    async def valid_transaction(validation_id):
+        pid = validation_id.split(":")[0]
+        return {"status": "VALID", "tran_id": pid, "amount": "299.00", "currency": "BDT",
+                "bank_tran_id": f"bank-{pid[:4]}", "risk_level": "0"}
+
+    monkeypatch.setattr(service, "_validate_sslcommerz_payment", valid_transaction)
+    first = await service.handle_sslcommerz_notification(
+        "success", {"tran_id": first_id, "val_id": f"{first_id}:v"})
+    second = await service.handle_sslcommerz_notification(
+        "success", {"tran_id": second_id, "val_id": f"{second_id}:v"})
+    assert second["subscription_expires_at"] > first["subscription_expires_at"]
+
+    # Old callback link opened again.
+    await service.handle_sslcommerz_notification(
+        "success", {"tran_id": first_id, "val_id": f"{first_id}:v"})
+
+    user = await store.get_user("student-1")
+    assert user["subscription_expires_at"] == second["subscription_expires_at"]
+    assert user["subscription_payment_id"] == second_id
