@@ -10,6 +10,11 @@ Who reviews it:
 - Practice-test question: an admin, because the AI wrote it.
 
 One open report per person per question: reporting again returns the same report.
+
+The answer key in the snapshot (correct_index / correct_answer) is shown only to
+the reviewer (the quiz's teacher) and admins, never to the student who reported:
+otherwise reporting a question of an open quiz would reveal its answer. Students
+can only report questions of published quizzes, like the quiz API itself.
 """
 
 from datetime import datetime, timezone
@@ -21,6 +26,7 @@ from app.models.user import UserRole
 SOURCES = ("practice", "quiz")
 REASONS = ("wrong_answer", "unclear", "typo", "other")
 STATUSES = ("open", "resolved", "dismissed")
+ANSWER_KEYS = ("correct_index", "correct_answer")
 MAX_COMMENT = 500
 
 
@@ -46,6 +52,9 @@ class QuestionReportService:
             raise LookupError("Quiz not found")
         uid = _uid(user)
         if not (_is_admin(user) or quiz.get("teacher_id") == uid):
+            # Same rule as the quiz API: students never see a draft quiz.
+            if quiz.get("status") != "published":
+                raise LookupError("Quiz not found")
             course = await self.store.get_course(quiz.get("course_id"))
             if not course or uid not in course.get("enrolled_student_ids", []):
                 raise PermissionError("You are not in this quiz's course")
@@ -116,7 +125,7 @@ class QuestionReportService:
             "question_id": question_id, "status": "open",
         }, limit=1)
         if existing:
-            return self._public(existing[0]), False
+            return self._public(existing[0], user), False
 
         report_id = generate_uuid("qr_")
         report = await self.store.add_question_report(report_id, {
@@ -135,7 +144,7 @@ class QuestionReportService:
             "resolution_note": "",
             "reported_at": _now(),
         })
-        return self._public(report), True
+        return self._public(report, user), True
 
     async def list(self, user: Dict[str, Any], status: Optional[str] = None) -> List[Dict[str, Any]]:
         if status is not None and status not in STATUSES:
@@ -148,7 +157,7 @@ class QuestionReportService:
             reports = await self.store.list_question_reports({**filters, "reviewer_id": uid})
         else:
             reports = await self.store.list_question_reports({**filters, "reporter_id": uid})
-        return [self._public(r) for r in reports]
+        return [self._public(r, user) for r in reports]
 
     async def update(self, user: Dict[str, Any], report_id: str, status: str, note: str = "") -> Dict[str, Any]:
         if status not in STATUSES:
@@ -167,8 +176,16 @@ class QuestionReportService:
             "reviewed_by": _uid(user),
             "reviewed_at": _now(),
         })
-        return self._public(updated)
+        return self._public(updated, user)
 
     @staticmethod
-    def _public(report: Dict[str, Any]) -> Dict[str, Any]:
-        return {k: v for k, v in report.items() if k != "_id"}
+    def _public(report: Dict[str, Any], viewer: Dict[str, Any]) -> Dict[str, Any]:
+        out = {k: v for k, v in report.items() if k != "_id"}
+        is_reviewer = _is_admin(viewer) or (
+            report.get("reviewer_id") and report["reviewer_id"] == _uid(viewer)
+        )
+        if not is_reviewer and isinstance(out.get("question"), dict):
+            out["question"] = {
+                k: v for k, v in out["question"].items() if k not in ANSWER_KEYS
+            }
+        return out

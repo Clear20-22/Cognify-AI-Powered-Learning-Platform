@@ -149,3 +149,64 @@ def test_practice_question_goes_to_admin(test_client):
     assert report["id"] in [r["id"] for r in client.get("/api/question-reports", headers=admin).json()["reports"]]
     reviewed = client.patch(f"/api/question-reports/{report['id']}", json={"status": "dismissed"}, headers=admin)
     assert reviewed.status_code == 200
+
+
+def test_reporter_never_gets_the_answer_key(quiz_setup):
+    """Reporting a question of an open quiz must not reveal its answer (review on #53)."""
+    client, teacher, student, _, quiz_id, question_id = quiz_setup
+    created = client.post("/api/question-reports", json=quiz_report(quiz_id, question_id), headers=student)
+    assert created.status_code == 201, created.text
+    assert "correct_index" not in created.json()["question"]
+    assert created.json()["question"]["options"] == ["3", "4"]  # the rest is still there
+
+    again = client.post("/api/question-reports", json=quiz_report(quiz_id, question_id), headers=student)
+    assert "correct_index" not in again.json()["question"]
+    mine = client.get("/api/question-reports", headers=student).json()["reports"]
+    assert all("correct_index" not in r["question"] for r in mine)
+
+    # The quiz's teacher (the reviewer) still sees the key to judge the report.
+    theirs = client.get("/api/question-reports", headers=teacher).json()["reports"]
+    assert theirs[0]["question"]["correct_index"] == 0
+
+
+def test_student_cannot_report_a_draft_quiz(test_client):
+    """A draft quiz is 404 for students in the quiz API, so reporting it is too."""
+    client = test_client
+    _, teacher = make_user(client, "teacher")
+    _, student = make_user(client)
+    course = client.post("/api/courses", json={
+        "title": "Drafts", "code": f"DRF{uuid4().hex[:5]}", "description": "",
+    }, headers=teacher).json()
+    assert client.post(f"/api/courses/{course['id']}/enroll", headers=student).status_code == 200
+    quiz = client.post("/api/quizzes", json={
+        "course_id": course["id"], "title": "Not yet", "duration_minutes": 10,
+        "questions": [{"text": "1 + 1?", "options": ["2", "3"], "correct_index": 0,
+                       "topic": "Maths", "difficulty": "easy", "explanation": ""}],
+    }, headers=teacher).json()
+    question_id = client.get(f"/api/quizzes/{quiz['id']}", headers=teacher).json()["questions"][0]["id"]
+
+    assert client.get(f"/api/quizzes/{quiz['id']}", headers=student).status_code == 404
+    response = client.post("/api/question-reports", json=quiz_report(quiz["id"], question_id), headers=student)
+    assert response.status_code == 404
+    assert "1 + 1?" not in response.text
+
+
+def test_practice_reporter_does_not_get_the_answer(test_client):
+    client = test_client
+    owner_id, owner = make_user(client)
+    _, admin = make_admin(client)
+    exam_id = f"exam_{uuid4().hex[:8]}"
+    asyncio.run(app.state.data_store.add_exam(exam_id, {
+        "user_id": owner_id, "topic": "Biology", "questions": [
+            {"question": "Cells?", "options": ["A", "B"], "correct_answer": "A"},
+        ],
+    }))
+    body = {"source": "practice", "source_id": exam_id, "question_id": "0",
+            "reason": "wrong_answer", "comment": ""}
+    created = client.post("/api/question-reports", json=body, headers=owner)
+    assert created.status_code == 201, created.text
+    assert "correct_answer" not in created.json()["question"]
+    # Admins review practice reports, so they see the AI's answer.
+    listed = client.get("/api/question-reports", headers=admin).json()["reports"]
+    mine = next(r for r in listed if r["id"] == created.json()["id"])
+    assert mine["question"]["correct_answer"] == "A"
