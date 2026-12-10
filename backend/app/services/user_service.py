@@ -274,9 +274,21 @@ class UserService:
         return token
 
     async def refresh_session(self, refresh_token: str) -> Optional[Dict[str, Any]]:
-        """Rotate a refresh token and return a new access/refresh pair."""
+        """Rotate a refresh token and return a new access/refresh pair.
+
+        - Current token: rotated; the old hash stays valid for a 60 s grace
+          window so parallel tabs do not log each other out.
+        - Token inside the grace window: a new access token only, no second
+          rotation (the browser already holds the newer cookie).
+        - Old token replayed after the grace window: treated as reuse of a
+          stolen token, and that session is revoked.
+        """
         token_hash = hash_url_token(refresh_token)
         now = datetime.now()
+
+        def _same(value: Optional[str]) -> bool:
+            return bool(value) and hmac.compare_digest(value, token_hash)
+
         for user in await self.data_store.list_users(limit=10000):
             sessions = list(user.get("refresh_sessions") or [])
             if not sessions and user.get("refresh_token_hash"):
@@ -288,40 +300,59 @@ class UserService:
                 }]
 
             matched_index = None
+            match_kind = None
             for index, session in enumerate(sessions):
                 expires = _parse_time(session.get("expires_at"))
                 grace_expires = _parse_time(session.get("grace_expires_at"))
-                hashes = [session.get("hash")]
-                if grace_expires and grace_expires > now:
-                    hashes.append(session.get("grace_hash"))
-                if any(value and hmac.compare_digest(value, token_hash) for value in hashes):
+                if _same(session.get("hash")):
                     if expires and expires > now:
-                        matched_index = index
-                        break
+                        matched_index, match_kind = index, "current"
+                    break
+                if _same(session.get("grace_hash")):
+                    if grace_expires and grace_expires > now and expires and expires > now:
+                        matched_index, match_kind = index, "grace"
+                    else:
+                        matched_index, match_kind = index, "reuse"
+                    break
             if matched_index is None:
                 continue
+
+            user_id = str(user.get("id") or user.get("_id"))
+            if match_kind == "reuse":
+                remaining = [s for i, s in enumerate(sessions) if i != matched_index]
+                await self.data_store.update_user(
+                    user_id,
+                    {
+                        "refresh_sessions": remaining,
+                        "refresh_token_hash": remaining[-1]["hash"] if remaining else None,
+                        "refresh_token_expires_at": remaining[-1]["expires_at"] if remaining else None,
+                    },
+                )
+                logger.warning("Refresh token reuse detected; session revoked for user %s", user_id)
+                return None
             if not user.get("is_active", True):
                 return None
 
-            user_id = str(user.get("id") or user.get("_id"))
             role = get_user_role(user)
-            new_token = create_url_token()
-            new_expires = now + timedelta(days=get_settings().REFRESH_TOKEN_EXPIRE_DAYS)
-            old_hash = sessions[matched_index].get("hash")
-            sessions[matched_index] = {
-                "hash": hash_url_token(new_token),
-                "expires_at": new_expires.isoformat(),
-                "grace_hash": old_hash,
-                "grace_expires_at": (now + timedelta(seconds=60)).isoformat(),
-            }
-            await self.data_store.update_user(
-                user_id,
-                {
-                    "refresh_sessions": sessions[-20:],
-                    "refresh_token_hash": sessions[matched_index]["hash"],
-                    "refresh_token_expires_at": new_expires.isoformat(),
-                },
-            )
+            new_token = None
+            if match_kind == "current":
+                new_token = create_url_token()
+                new_expires = now + timedelta(days=get_settings().REFRESH_TOKEN_EXPIRE_DAYS)
+                old_hash = sessions[matched_index].get("hash")
+                sessions[matched_index] = {
+                    "hash": hash_url_token(new_token),
+                    "expires_at": new_expires.isoformat(),
+                    "grace_hash": old_hash,
+                    "grace_expires_at": (now + timedelta(seconds=60)).isoformat(),
+                }
+                await self.data_store.update_user(
+                    user_id,
+                    {
+                        "refresh_sessions": sessions[-20:],
+                        "refresh_token_hash": sessions[matched_index]["hash"],
+                        "refresh_token_expires_at": new_expires.isoformat(),
+                    },
+                )
             access_token = self._build_token(
                 user_id,
                 user["email"],
@@ -448,11 +479,13 @@ class UserService:
 
             # Create access token
             access_token = self._build_token(user_id, email, UserRole(role), int(user.get("token_version", 0)))
+            refresh_token = await self.issue_refresh_token(user_id)
 
             return {
                 "success": True,
                 "user": self._safe(user),
                 "access_token": access_token,
+                "refresh_token": refresh_token,
                 "token_type": "bearer"
             }
         except Exception as e:
@@ -599,7 +632,7 @@ class UserService:
             logger.error(f"Update user error: {e}")
             raise
 
-    async def change_password(self, user_id: str, current_password: str, new_password: str) -> None:
+    async def change_password(self, user_id: str, current_password: str, new_password: str) -> str:
         """
         Change a user's password after confirming the current one (FR-AUTH-10).
 
@@ -628,6 +661,9 @@ class UserService:
             raise ValueError("New password must be different from the current password")
 
         await self.update_user(user_id, {"hashed_password": hash_password(new_password)})
+        # A stolen access token or refresh cookie must not survive a password change (A5)
+        await self.logout_everywhere(user_id)
+        return await self.issue_refresh_token(user_id)
 
     async def list_users(self, limit: int = 100) -> List[Dict[str, Any]]:
         """List users for administrators (FR-AUTH-09)."""

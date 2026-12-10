@@ -1,4 +1,5 @@
 import { useState, useEffect, createContext, useContext } from "react";
+import { apiService } from "../services/apiService";
 
 const AuthContext = createContext({});
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
@@ -35,14 +36,10 @@ export function AuthProvider({ children }) {
           headers: { Authorization: `Bearer ${token}` },
         });
         if (response.status === 401) {
-          const refreshResponse = await fetch(`${API_URL}/api/auth/refresh`, {
-            method: "POST",
-            credentials: "include",
-          });
-          if (refreshResponse.ok) {
-            const refreshData = await refreshResponse.json();
-            localStorage.setItem("access_token", refreshData.access_token);
-            await refreshProfile(refreshData.access_token, storedUser);
+          // Share the one in-flight refresh with apiService so two refreshes never race (A5)
+          const newToken = await apiService.refreshAccessToken();
+          if (newToken) {
+            await refreshProfile(newToken, storedUser);
             return;
           }
           window.dispatchEvent(new Event("cognify:session-expired"));
@@ -197,27 +194,8 @@ export function AuthProvider({ children }) {
 
   const refreshSession = async () => {
     try {
-      const response = await fetch(`${API_URL}/api/auth/refresh`, {
-        method: "POST",
-        credentials: "include",
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) return { error: { message: getErrorMessage(data, "Session expired") } };
-
-      localStorage.setItem("access_token", data.access_token);
-      const storedUser = JSON.parse(localStorage.getItem("user") || "null");
-      if (storedUser) {
-        const refreshed = {
-          ...storedUser,
-          id: data.user_id,
-          email: data.email,
-          name: data.full_name,
-          role: data.role,
-          createdAt: data.created_at,
-        };
-        setUser(refreshed);
-        localStorage.setItem("user", JSON.stringify(refreshed));
-      }
+      const newToken = await apiService.refreshAccessToken();
+      if (!newToken) return { error: { message: "Session expired" } };
       return { error: null };
     } catch {
       return { error: { message: "Network error. Please try again." } };
@@ -242,18 +220,19 @@ export function AuthProvider({ children }) {
 
   const logoutEverywhere = async () => {
     try {
-      const response = await fetch(`${API_URL}/api/auth/logout-everywhere`, {
-        method: "POST",
-        credentials: "include",
-        headers: getAuthHeader(),
-      });
-      setUser(null);
-      localStorage.removeItem("user");
-      localStorage.removeItem("access_token");
+      // Goes through authenticatedFetch, so an expired access token is refreshed first
+      const response = await apiService.authenticatedFetch(
+        `${API_URL}/api/auth/logout-everywhere`,
+        { method: "POST" },
+      );
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
         return { error: { message: getErrorMessage(data, "Could not log out everywhere") } };
       }
+      // Clear local state only once the server has really revoked the sessions
+      setUser(null);
+      localStorage.removeItem("user");
+      localStorage.removeItem("access_token");
       return { error: null };
     } catch {
       return { error: { message: "Network error. Please try again." } };

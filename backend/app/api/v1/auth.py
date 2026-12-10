@@ -113,6 +113,7 @@ def _current_user_response(user: dict) -> CurrentUserResponse:
 async def sign_up(
     request: SignUpRequest,
     http_request: Request,
+    response: Response,
     user_service: UserService = Depends(get_user_service)
 ):
     """
@@ -132,6 +133,8 @@ async def sign_up(
             self_signup=True,
             teacher_invite_code=request.teacherInviteCode
         )
+        if result.get("refresh_token"):
+            _set_refresh_cookie(response, result["refresh_token"])
         return _token_response(result)
 
     except ValueError as e:
@@ -212,7 +215,9 @@ async def refresh_session(
         _clear_refresh_cookie(response)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh session is invalid or expired")
 
-    _set_refresh_cookie(response, result["refresh_token"])
+    # Inside the grace window no new cookie is issued (the browser already has it).
+    if result.get("refresh_token"):
+        _set_refresh_cookie(response, result["refresh_token"])
     return _token_response(result)
 
 
@@ -273,17 +278,21 @@ async def update_me(
 @router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
 async def change_password(
     request: ChangePasswordRequest,
+    response: Response,
     current_user: dict = Depends(get_current_active_user),
     user_service: UserService = Depends(get_user_service)
 ):
     """Change password after confirming the current password (FR-AUTH-10)."""
     user_id = str(current_user.get("id") or current_user.get("_id"))
     try:
-        await user_service.change_password(
+        new_refresh = await user_service.change_password(
             user_id,
             request.current_password,
             request.new_password
         )
+        # Other devices are signed out; this one keeps a fresh session (A5).
+        if new_refresh:
+            _set_refresh_cookie(response, new_refresh)
     except AccountLockedError as e:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,

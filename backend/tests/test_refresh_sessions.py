@@ -101,3 +101,88 @@ def test_samesite_none_cookie_is_always_secure(monkeypatch):
     assert _cookie_secure() is True
     monkeypatch.setattr(get_settings(), "REFRESH_COOKIE_SAMESITE", "lax")
     assert _cookie_secure() is False
+
+
+# --- Review follow-ups (A5) -------------------------------------------------
+
+def _user(client, email):
+    store = client.app.state.data_store
+    return next(u for u in store.users.values() if u.get("email") == email)
+
+
+def _use_cookie(client, value):
+    client.cookies.clear()
+    client.cookies.set(get_settings().REFRESH_COOKIE_NAME, value)
+
+
+def test_signup_sets_refresh_cookie_and_refresh_works(test_client):
+    response = signup(test_client, "signup-cookie@test.com")
+    assert response.status_code == 200
+    assert get_settings().REFRESH_COOKIE_NAME in response.cookies
+    assert test_client.post("/api/auth/refresh").status_code == 200
+
+
+def test_grace_token_gives_access_without_rotating_again(test_client):
+    signup(test_client, "grace@test.com")
+    old_cookie = signin(test_client, "grace@test.com").cookies.get(get_settings().REFRESH_COOKIE_NAME)
+    assert test_client.post("/api/auth/refresh").status_code == 200
+    sessions_after_rotate = [dict(s) for s in _user(test_client, "grace@test.com")["refresh_sessions"]]
+
+    _use_cookie(test_client, old_cookie)
+    second = test_client.post("/api/auth/refresh")
+    assert second.status_code == 200
+    assert second.json()["access_token"]
+    assert get_settings().REFRESH_COOKIE_NAME not in second.cookies
+    assert _user(test_client, "grace@test.com")["refresh_sessions"] == sessions_after_rotate
+
+
+def test_old_refresh_token_rejected_after_grace_and_session_revoked(test_client):
+    from datetime import datetime, timedelta
+
+    signup(test_client, "reuse@test.com")
+    old_cookie = signin(test_client, "reuse@test.com").cookies.get(get_settings().REFRESH_COOKIE_NAME)
+    rotated = test_client.post("/api/auth/refresh")
+    assert rotated.status_code == 200
+    new_cookie = rotated.cookies.get(get_settings().REFRESH_COOKIE_NAME)
+
+    user = _user(test_client, "reuse@test.com")
+    for session in user["refresh_sessions"]:
+        if session.get("grace_hash"):
+            session["grace_expires_at"] = (datetime.now() - timedelta(seconds=1)).isoformat()
+
+    _use_cookie(test_client, old_cookie)
+    assert test_client.post("/api/auth/refresh").status_code == 401
+    # Reuse of a stolen token revokes that session, so the newer cookie dies too
+    _use_cookie(test_client, new_cookie)
+    assert test_client.post("/api/auth/refresh").status_code == 401
+
+
+def test_deactivated_user_cannot_refresh(test_client):
+    signup(test_client, "inactive-refresh@test.com")
+    signin(test_client, "inactive-refresh@test.com")
+    _user(test_client, "inactive-refresh@test.com")["is_active"] = False
+    assert test_client.post("/api/auth/refresh").status_code == 401
+
+
+def test_change_password_ends_other_sessions_but_keeps_this_one(test_client):
+    signup(test_client, "change-pw@test.com")
+    other = signin(test_client, "change-pw@test.com")
+    other_cookie = other.cookies.get(get_settings().REFRESH_COOKIE_NAME)
+    other_headers = {"Authorization": f"Bearer {other.json()['access_token']}"}
+
+    this = signin(test_client, "change-pw@test.com")
+    headers = {"Authorization": f"Bearer {this.json()['access_token']}"}
+    changed = test_client.post(
+        "/api/auth/change-password",
+        json={"current_password": PASSWORD, "new_password": "NewSecurePass456"},
+        headers=headers,
+    )
+    assert changed.status_code == 204
+    this_cookie = changed.cookies.get(get_settings().REFRESH_COOKIE_NAME)
+    assert this_cookie
+
+    assert test_client.get("/api/auth/me", headers=other_headers).status_code == 401
+    _use_cookie(test_client, other_cookie)
+    assert test_client.post("/api/auth/refresh").status_code == 401
+    _use_cookie(test_client, this_cookie)
+    assert test_client.post("/api/auth/refresh").status_code == 200
