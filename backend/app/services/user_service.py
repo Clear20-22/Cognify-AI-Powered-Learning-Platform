@@ -70,6 +70,10 @@ def _parse_time(value: Optional[str]) -> Optional[datetime]:
     """Parse an ISO timestamp stored on a user document."""
     if not value:
         return None
+    try:
+        return datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _json_safe(value: Any) -> Any:
@@ -87,10 +91,6 @@ def _json_safe(value: Any) -> Any:
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     return str(value)
-    try:
-        return datetime.fromisoformat(value)
-    except (TypeError, ValueError):
-        return None
 
 
 class UserService:
