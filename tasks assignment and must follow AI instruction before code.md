@@ -308,7 +308,7 @@ study those topics with the AI.*
       for other owners — `W17` *(4 d)*
 - [ ] **M3** PWA (installable app, offline shell) + push-notification permission UI — `W17, W18` *(2 d)*
 - [ ] **M4** First-run onboarding for students and teachers — `W20` *(2 d)*
-- [ ] **M5** Move unread-badge read state from localStorage to the server — `W19` *(1.5 d)*
+- [x] **M5** Move unread-badge read state from localStorage to the server — `W19` *(1.5 d)*
 - [ ] **M6** "Report a wrong question" button on practice/quiz questions — `W12` *(1 d)*
 - [ ] **M7** Accessibility pass (keyboard, contrast, screen-reader labels) — `W23` *(2 d)*
 

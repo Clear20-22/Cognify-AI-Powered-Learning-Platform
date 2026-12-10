@@ -32,6 +32,7 @@ class InMemoryDataStore(IDataStore):
 
         self.quizzes: Dict[str, Dict[str, Any]] = {}
         self.quiz_attempts: Dict[str, Dict[str, Any]] = {}
+        self.read_states: Dict[str, Dict[str, Any]] = {}
     # User methods
     async def add_user(self, user_id: str, user_data: Dict[str, Any]) -> Dict[str, Any]:
         user_data["id"] = user_id
@@ -413,3 +414,12 @@ class InMemoryDataStore(IDataStore):
         for aid in doomed:
             del self.quiz_attempts[aid]
         return len(doomed)
+
+    # Unread-badge read state (MIM — M5)
+    async def get_read_state(self, user_id: str) -> Optional[Dict[str, Any]]:
+        return self.read_states.get(user_id)
+
+    async def save_read_state(self, user_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        doc = {**data, "user_id": user_id, "id": user_id, "updated_at": datetime.now().isoformat()}
+        self.read_states[user_id] = doc
+        return doc

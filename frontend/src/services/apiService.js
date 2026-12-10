@@ -638,6 +638,41 @@ class ApiService {
     return this.classroomRequest(`/${encodeURIComponent(classroomId)}/people`);
   }
 
+  // ---- Unread-badge read state on the server (MIM — M5) ----
+  async readStateRequest(path, { method = 'GET', body } = {}) {
+    const response = await fetch(`${this.baseURL}/api/read-state${path}`, {
+      method,
+      headers: this.authHeaders('Sign in to sync unread badges'),
+      body: body && JSON.stringify(body)
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      const detail = data && (typeof data.detail === 'string' ? data.detail : data.detail?.[0]?.msg);
+      throw new Error(detail || `HTTP error! status: ${response.status}`);
+    }
+    return data;
+  }
+
+  async getReadState() {
+    return this.readStateRequest('');
+  }
+
+  async addUnreadChatReply(chatId) {
+    return this.readStateRequest(`/chats/${encodeURIComponent(chatId)}/unread`, { method: 'POST' });
+  }
+
+  async markChatSeen(chatId) {
+    return this.readStateRequest(`/chats/${encodeURIComponent(chatId)}`, { method: 'DELETE' });
+  }
+
+  async markAnnouncementsSeen(ids) {
+    return this.readStateRequest('/announcements/seen', { method: 'POST', body: { ids } });
+  }
+
+  async mergeReadState(chats, announcements) {
+    return this.readStateRequest('/merge', { method: 'POST', body: { chats, announcements } });
+  }
+
   async createClassroomAnnouncement(classroomId, fields) {
     return this.classroomRequest(`/${encodeURIComponent(classroomId)}/announcements`, {
       method: 'POST',

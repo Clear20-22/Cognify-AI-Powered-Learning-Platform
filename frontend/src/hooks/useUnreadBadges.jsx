@@ -10,8 +10,10 @@ import { apiService } from "../services/apiService";
  * - Classrooms: an announcement (posted by someone else) is "unread" until the
  *   user opens that classroom.
  *
- * Read state is kept per user in localStorage, so it survives reloads but is
- * per browser (not synced across devices).
+ * Read state is kept on the server (M5), so it is the same on every device.
+ * Changes show at once and are sent to the server in the background. Read
+ * state a browser kept in localStorage before M5 is uploaded once, then removed.
+ * Demo sessions have no account: their read state lives only in memory.
  */
 
 const POLL_MS = 60_000;
@@ -19,24 +21,32 @@ const UnreadBadgesContext = createContext(null);
 
 const storageKey = (userId, kind) => `cognify:unread:${kind}:${userId}`;
 
-function readStored(userId, kind, fallback) {
-  if (!userId) return fallback;
+// Read state saved by this browser before M5, removed once it is on the server.
+function takeLegacyState(userId) {
   try {
-    const raw = localStorage.getItem(storageKey(userId, kind));
-    return raw ? JSON.parse(raw) : fallback;
+    const chats = JSON.parse(localStorage.getItem(storageKey(userId, "chats")) || "{}");
+    const announcements = JSON.parse(localStorage.getItem(storageKey(userId, "announcements")) || "[]");
+    const hasData = Object.keys(chats || {}).length > 0 || (announcements || []).length > 0;
+    return hasData ? { chats: chats || {}, announcements: announcements || [] } : null;
   } catch {
-    return fallback;
+    return null;
   }
 }
 
-function writeStored(userId, kind, value) {
-  if (!userId) return;
+function clearLegacyState(userId) {
   try {
-    localStorage.setItem(storageKey(userId, kind), JSON.stringify(value));
+    localStorage.removeItem(storageKey(userId, "chats"));
+    localStorage.removeItem(storageKey(userId, "announcements"));
   } catch {
-    // Storage full or blocked: badges still work for this session.
+    // Storage blocked: nothing to clear.
   }
 }
+
+// Server calls run in the background; a failed call only means this change is
+// not synced, and the next load from the server corrects the badges.
+const sync = (promise) => {
+  promise.catch(() => {});
+};
 
 export function UnreadBadgesProvider({ children }) {
   const { user, isDemo } = useAuth();
@@ -49,24 +59,55 @@ export function UnreadBadgesProvider({ children }) {
   // classroom_id -> list of announcement ids (by others) currently in that classroom
   const [announcementsByClassroom, setAnnouncementsByClassroom] = useState({});
 
-  // Reload stored state whenever the signed-in user changes.
+  const synced = Boolean(userId) && !isDemo;
+
+  const applyServerState = useCallback((state) => {
+    if (!state) return;
+    setUnreadChats(state.chats || {});
+    setSeenAnnouncements(state.announcements || []);
+  }, []);
+
+  const loadServerState = useCallback(async () => {
+    if (!synced) return;
+    try {
+      applyServerState(await apiService.getReadState());
+    } catch {
+      // Offline or signed out: keep the badges we have.
+    }
+  }, [synced, applyServerState]);
+
+  // Load the read state whenever the signed-in user changes.
   useEffect(() => {
-    setUnreadChats(readStored(userId, "chats", {}));
-    setSeenAnnouncements(readStored(userId, "announcements", []));
+    setUnreadChats({});
+    setSeenAnnouncements([]);
     setAnnouncementsByClassroom({});
-  }, [userId]);
+    if (!synced) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const legacy = takeLegacyState(userId);
+        const state = legacy
+          ? await apiService.mergeReadState(legacy.chats, legacy.announcements)
+          : await apiService.getReadState();
+        if (legacy) clearLegacyState(userId);
+        if (!cancelled) applyServerState(state);
+      } catch {
+        // Server unreachable: start empty; the next poll loads the state.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, synced, applyServerState]);
 
   // ---- Chat ----
   const addUnreadChatReply = useCallback(
     (chatId) => {
       if (!chatId || !userId) return;
-      setUnreadChats((current) => {
-        const next = { ...current, [chatId]: (current[chatId] || 0) + 1 };
-        writeStored(userId, "chats", next);
-        return next;
-      });
+      setUnreadChats((current) => ({ ...current, [chatId]: (current[chatId] || 0) + 1 }));
+      if (synced) sync(apiService.addUnreadChatReply(chatId));
     },
-    [userId]
+    [userId, synced]
   );
 
   const markChatSeen = useCallback(
@@ -76,11 +117,11 @@ export function UnreadBadgesProvider({ children }) {
         if (!current[chatId]) return current;
         const next = { ...current };
         delete next[chatId];
-        writeStored(userId, "chats", next);
         return next;
       });
+      if (synced) sync(apiService.markChatSeen(chatId));
     },
-    [userId]
+    [userId, synced]
   );
 
   // ---- Classrooms ----
@@ -115,36 +156,35 @@ export function UnreadBadgesProvider({ children }) {
   useEffect(() => {
     if (!userId || isDemo) return undefined;
     refreshAnnouncements();
+    // Polling also reloads the read state, so a chat opened or an announcement
+    // seen on another device clears its badge here too.
     const timer = setInterval(() => {
-      if (document.visibilityState === "visible") refreshAnnouncements();
+      if (document.visibilityState === "visible") {
+        refreshAnnouncements();
+        loadServerState();
+      }
     }, POLL_MS);
-    const onFocus = () => refreshAnnouncements();
+    const onFocus = () => {
+      refreshAnnouncements();
+      loadServerState();
+    };
     window.addEventListener("focus", onFocus);
     return () => {
       clearInterval(timer);
       window.removeEventListener("focus", onFocus);
     };
-  }, [userId, isDemo, refreshAnnouncements]);
+  }, [userId, isDemo, refreshAnnouncements, loadServerState]);
 
   const markAnnouncementsSeen = useCallback(
     (announcementIds) => {
       if (!userId || !announcementIds?.length) return;
-      setSeenAnnouncements((current) => {
-        const seen = new Set(current);
-        let changed = false;
-        announcementIds.forEach((id) => {
-          if (id && !seen.has(id)) {
-            seen.add(id);
-            changed = true;
-          }
-        });
-        if (!changed) return current;
-        const next = [...seen];
-        writeStored(userId, "announcements", next);
-        return next;
-      });
+      const seen = new Set(seenAnnouncements);
+      const added = [...new Set(announcementIds.filter((id) => id && !seen.has(id)))];
+      if (!added.length) return;
+      setSeenAnnouncements((current) => [...new Set([...current, ...added])]);
+      if (synced) sync(apiService.markAnnouncementsSeen(added));
     },
-    [userId]
+    [userId, synced, seenAnnouncements]
   );
 
   const value = useMemo(() => {

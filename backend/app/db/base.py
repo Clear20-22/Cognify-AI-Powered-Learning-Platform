@@ -240,6 +240,13 @@ class IDataStore(ABC):
     @abstractmethod
     async def delete_quiz_attempts(self, filters: Dict[str, Any]) -> int: ...
 
+    # Unread-badge read state, one record per user (MIM — M5)
+    @abstractmethod
+    async def get_read_state(self, user_id: str) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    async def save_read_state(self, user_id: str, data: Dict[str, Any]) -> Dict[str, Any]: ...
+
 
 class BaseRepository:
     """Base repository for data access operations"""
@@ -567,3 +574,12 @@ class MongoDataStore(BaseRepository, IDataStore):
     async def delete_quiz_attempts(self, filters: Dict) -> int:
         result = await self.db["course_quiz_attempts"].delete_many(filters)
         return result.deleted_count
+
+    # Unread-badge read state (MIM — M5): one document per user, _id = user id.
+    async def get_read_state(self, user_id: str) -> Optional[Dict]:
+        return await self.get_by_id("read_states", user_id)
+
+    async def save_read_state(self, user_id: str, data: Dict) -> Dict:
+        doc = {**data, "user_id": user_id, "updated_at": datetime.now().isoformat()}
+        await self.db["read_states"].update_one({"_id": user_id}, {"$set": doc}, upsert=True)
+        return {**doc, "id": user_id}
