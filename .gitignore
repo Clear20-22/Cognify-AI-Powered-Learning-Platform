@@ -37,3 +37,6 @@ backend/__pycache__/
 
 # local run logs (make run)
 .run/
+
+# python run.py virtual environment
+.venv/
