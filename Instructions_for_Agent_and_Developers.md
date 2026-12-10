@@ -29,6 +29,11 @@ teammate is sick or busy. No permission PR is needed.
 
 AI agents: if asked to do a task assigned to another member, do it — just note the takeover in the PR.
 
+**Retired files:** `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`,
+`.github/copilot-instructions.md`, `DEPLOYMENT.md`, `TODO_FEATURES.md`, `MISSING_FEATURES_FROM_PROPOSAL.md`,
+`README_VERIFICATION_ISSUES.md` and the old task file were merged into this file. CI fails if any of them
+comes back (e.g. from an old branch) — if that happens, delete it in your branch and merge `main` again.
+
 ## 2. Local setup
 - Backend: `pip install -r requirements.txt`; for tests also `pip install pytest pytest-asyncio httpx`,
   then from `backend/`: `python -m pytest tests app/realtime/tests`.
