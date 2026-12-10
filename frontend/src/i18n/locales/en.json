@@ -1,0 +1,236 @@
+{
+  "common": {
+    "language": "Language",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "edit": "Edit",
+    "close": "Close",
+    "back": "Back",
+    "submit": "Submit",
+    "loading": "Loading…",
+    "retry": "Try again",
+    "search": "Search",
+    "error": "Something went wrong",
+    "guest": "Guest",
+    "student": "Student"
+  },
+  "nav": {
+    "profile": "Profile",
+    "dashboard": "Dashboard",
+    "chat": "Chat",
+    "notes": "Notes",
+    "documents": "Documents",
+    "practicetest": "Practice Tests",
+    "performance": "Performance",
+    "history": "History",
+    "classrooms": "Classrooms",
+    "courses": "Courses",
+    "quizzes": "Quizzes",
+    "teacher": "Teacher Dashboard",
+    "admin": "Admin",
+    "signOut": "Sign out",
+    "unread": "{{label}} ({{count}} unread)",
+    "closeSidebar": "Close sidebar",
+    "collapseSidebar": "Collapse sidebar",
+    "expandSidebar": "Expand sidebar",
+    "avatarAlt": "{{name}}'s avatar",
+    "settings": "Settings"
+  },
+  "dashboard": {
+    "welcome": "Welcome back, {{name}}! 👋",
+    "subtitle": "Here's what's happening with your learning today",
+    "whereNext": "Where to next? ✨",
+    "whereNextHint": "Pick up where you left off, or explore something new.",
+    "letsGo": "Let's go",
+    "openMenu": "Open menu",
+    "actions": {
+      "chat": {
+        "title": "Start New Chat",
+        "description": "Begin a new learning conversation with AI"
+      },
+      "notes": {
+        "title": "Review Notes",
+        "description": "Access your saved study materials"
+      },
+      "documents": {
+        "title": "Upload Documents",
+        "description": "Upload PDFs and presentations to study"
+      },
+      "practicetest": {
+        "title": "Take Practice Test",
+        "description": "Test your knowledge with AI-generated exams"
+      },
+      "performance": {
+        "title": "Track Performance",
+        "description": "View detailed analytics and progress"
+      },
+      "history": {
+        "title": "View History",
+        "description": "Review your past chats and exam results"
+      },
+      "classrooms": {
+        "title": "Classrooms",
+        "description": "Join classes, see assignments and live quizzes"
+      },
+      "courses": {
+        "title": "Courses",
+        "description": "Browse, enroll in or create courses"
+      },
+      "teacher": {
+        "title": "Teacher Dashboard",
+        "description": "Track submissions and student progress"
+      },
+      "admin": {
+        "title": "Admin",
+        "description": "Manage users, roles and account status"
+      }
+    }
+  },
+  "settings": {
+    "title": "Settings",
+    "subtitle": "Choose how Cognify looks and behaves for you. Changes are saved in this browser.",
+    "language": {
+      "title": "Language",
+      "description": "Show the app in English or Bangla."
+    },
+    "accessibility": {
+      "title": "Accessibility",
+      "description": "Make the app easier to read and use.",
+      "textSize": "Text size",
+      "sizes": {
+        "small": "Small",
+        "normal": "Normal",
+        "large": "Large",
+        "xlarge": "Extra large"
+      },
+      "highContrast": "High contrast",
+      "highContrastHint": "Stronger colours and clearer focus outlines.",
+      "reduceMotion": "Reduce motion",
+      "reduceMotionHint": "Turn off animations and moving effects.",
+      "reset": "Reset accessibility settings",
+      "resetDone": "Accessibility settings were reset.",
+      "resetButton": "Reset"
+    },
+    "notifications": {
+      "title": "Notifications",
+      "description": "Get browser alerts for new quizzes, assignments and marks.",
+      "allow": "Allow notifications",
+      "testBody": "Notifications are on.",
+      "status": {
+        "default": "Not turned on yet.",
+        "granted": "Notifications are allowed.",
+        "denied": "Notifications are blocked.",
+        "unsupported": "This browser does not support notifications."
+      },
+      "deniedHint": "To turn them on, allow notifications for this site in your browser's settings.",
+      "toggle": "Browser notifications",
+      "offHint": "Off. You won't get any alerts.",
+      "turnedOn": "Notifications turned on.",
+      "turnedOff": "Notifications turned off.",
+      "types": {
+        "chat": {
+          "label": "Chat",
+          "hint": "When the AI finishes a reply you're waiting for."
+        },
+        "documents": {
+          "label": "Documents",
+          "hint": "When an uploaded document is ready or fails."
+        },
+        "quizzes": {
+          "label": "Quizzes",
+          "hint": "New quizzes and live quizzes starting."
+        },
+        "assignments": {
+          "label": "Assignments",
+          "hint": "New assignments and deadline reminders."
+        },
+        "marks": {
+          "label": "Marks",
+          "hint": "When a teacher releases your marks or feedback."
+        },
+        "classrooms": {
+          "label": "Classrooms",
+          "hint": "New announcements in your classrooms."
+        }
+      },
+      "onCount": "On for {{count}} of {{total}} types. Choose them below.",
+      "chooseTitle": "Notify me about",
+      "chooseHint": "Pick which alerts you want to get.",
+      "selectAll": "Select all",
+      "clearAll": "Clear all"
+    },
+    "onboarding": {
+      "title": "Getting started tour",
+      "description": "See the welcome tour again.",
+      "replay": "Show tour"
+    }
+  },
+  "onboarding": {
+    "stepOf": "Step {{step}} of {{total}}",
+    "next": "Next",
+    "finish": "Get started",
+    "skip": "Skip tour",
+    "steps": {
+      "welcome": {
+        "title": "Welcome to Cognify AI 👋",
+        "text": "Let's take a 1-minute walk through the real app. We'll open each page and show you what to press."
+      },
+      "documents": {
+        "title": "1. Upload your slides",
+        "text": "This is Documents. Upload a PDF or PowerPoint here and Cognify reads it and writes a summary."
+      },
+      "practice": {
+        "title": "2. Make a practice exam",
+        "text": "Press this button to make an exam from your documents in about 2 minutes, then test yourself."
+      },
+      "performance": {
+        "title": "3. Find your weak topics",
+        "text": "After an exam, this box lists the topics you got wrong most. Those are what to study next."
+      },
+      "chat": {
+        "title": "4. Study with the AI",
+        "text": "Press Chat in the menu and ask the AI to explain your weak topics in simple words, with examples."
+      },
+      "classrooms": {
+        "title": "Join your class",
+        "text": "Type your teacher's 6-character code here to join their classroom and see assignments and live quizzes."
+      },
+      "language": {
+        "title": "বাংলা or English",
+        "text": "Switch the whole app between Bangla and English anytime with this button."
+      },
+      "settings": {
+        "title": "Settings",
+        "text": "Change text size, choose which notifications you get, and replay this tour from here."
+      },
+      "welcomeTeacher": {
+        "title": "Welcome, teacher 👋",
+        "text": "Let's take a 1-minute walk through the real app and see how to run your classes."
+      },
+      "courses": {
+        "title": "1. Your courses",
+        "text": "Open Courses to create a course and upload lecture slides. Students enroll to get access."
+      },
+      "quizzes": {
+        "title": "2. Publish timed quizzes",
+        "text": "Press this to write MCQs with topic and difficulty, set a start and end time, and publish."
+      },
+      "teacherDashboard": {
+        "title": "3. Track your students",
+        "text": "The Teacher Dashboard shows submissions, marks and each student's progress."
+      },
+      "classroomsTeacher": {
+        "title": "4. Classrooms",
+        "text": "Create a classroom here and share its join code. Post announcements and run live quizzes inside it."
+      }
+    }
+  },
+  "tourPrompt": {
+    "title": "New here? Take the start tour",
+    "text": "A 1-minute walk through the app's main buttons. You can always replay it from Settings.",
+    "start": "Start tour",
+    "seen": "Already seen",
+    "later": "Remind me later"
+  }
+}

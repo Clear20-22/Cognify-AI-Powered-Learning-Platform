@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { useAuth } from "../hooks/useAuth.jsx";
 import Sidebar from "./Sidebar";
+import { useTranslation } from "react-i18next";
+import TourPrompt from "./TourPrompt";
 import {
   SparklesIcon,
   DocumentTextIcon,
@@ -21,6 +23,7 @@ import {
 // (otherwise the entrance animation replays on every re-render).
 const QuickActionCard = ({
   icon: Icon,
+  ctaLabel,
   title,
   description,
   color,
@@ -65,7 +68,7 @@ const QuickActionCard = ({
       </p>
       <div className="mt-auto flex items-center text-red-600 font-semibold text-sm">
         <span className="transition-all duration-300 group-hover:tracking-wide">
-          Let's go
+          {ctaLabel}
         </span>
         <ArrowRightIcon className="w-4 h-4 ml-2 transition-transform duration-300 group-hover:translate-x-2" />
       </div>
@@ -76,26 +79,27 @@ const QuickActionCard = ({
 function Dashboard({ onNavigate }) {
   const { user, hasRole, isDemo } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const { t } = useTranslation();
 
   // Quick actions mirror the sidebar pages (except Dashboard, Profile, Sign out),
   // with the same role rules as Sidebar.jsx.
   const quickActions = [
-    { id: "chat", icon: PlusIcon, title: "Start New Chat", description: "Begin a new learning conversation with AI", color: "from-red-500 to-red-600" },
-    { id: "notes", icon: DocumentTextIcon, title: "Review Notes", description: "Access your saved study materials", color: "from-blue-500 to-blue-600" },
-    { id: "documents", icon: BookOpenIcon, title: "Upload Documents", description: "Upload PDFs and presentations to study", color: "from-purple-500 to-purple-600" },
-    { id: "practicetest", icon: AcademicCapIcon, title: "Take Practice Test", description: "Test your knowledge with AI-generated exams", color: "from-green-500 to-green-600" },
-    { id: "performance", icon: TrophyIcon, title: "Track Performance", description: "View detailed analytics and progress", color: "from-yellow-500 to-orange-600" },
-    { id: "history", icon: ClockIcon, title: "View History", description: "Review your past chats and exam results", color: "from-gray-500 to-gray-700" },
+    { id: "chat", icon: PlusIcon, title: t("dashboard.actions.chat.title"), description: t("dashboard.actions.chat.description"), color: "from-red-500 to-red-600" },
+    { id: "notes", icon: DocumentTextIcon, title: t("dashboard.actions.notes.title"), description: t("dashboard.actions.notes.description"), color: "from-blue-500 to-blue-600" },
+    { id: "documents", icon: BookOpenIcon, title: t("dashboard.actions.documents.title"), description: t("dashboard.actions.documents.description"), color: "from-purple-500 to-purple-600" },
+    { id: "practicetest", icon: AcademicCapIcon, title: t("dashboard.actions.practicetest.title"), description: t("dashboard.actions.practicetest.description"), color: "from-green-500 to-green-600" },
+    { id: "performance", icon: TrophyIcon, title: t("dashboard.actions.performance.title"), description: t("dashboard.actions.performance.description"), color: "from-yellow-500 to-orange-600" },
+    { id: "history", icon: ClockIcon, title: t("dashboard.actions.history.title"), description: t("dashboard.actions.history.description"), color: "from-gray-500 to-gray-700" },
   ];
   if (!isDemo) {
-    quickActions.push({ id: "classrooms", icon: BuildingLibraryIcon, title: "Classrooms", description: "Join classes, see assignments and live quizzes", color: "from-teal-500 to-teal-600" });
-    quickActions.push({ id: "courses", icon: RectangleStackIcon, title: "Courses", description: "Browse, enroll in or create courses", color: "from-red-500 to-rose-600" });
+    quickActions.push({ id: "classrooms", icon: BuildingLibraryIcon, title: t("dashboard.actions.classrooms.title"), description: t("dashboard.actions.classrooms.description"), color: "from-teal-500 to-teal-600" });
+    quickActions.push({ id: "courses", icon: RectangleStackIcon, title: t("dashboard.actions.courses.title"), description: t("dashboard.actions.courses.description"), color: "from-red-500 to-rose-600" });
   }
   if (!isDemo && hasRole("teacher", "admin")) {
-    quickActions.push({ id: "teacher", icon: PresentationChartBarIcon, title: "Teacher Dashboard", description: "Track submissions and student progress", color: "from-indigo-500 to-indigo-600" });
+    quickActions.push({ id: "teacher", icon: PresentationChartBarIcon, title: t("dashboard.actions.teacher.title"), description: t("dashboard.actions.teacher.description"), color: "from-indigo-500 to-indigo-600" });
   }
   if (hasRole("admin")) {
-    quickActions.push({ id: "admin", icon: ShieldCheckIcon, title: "Admin", description: "Manage users, roles and account status", color: "from-pink-500 to-rose-600" });
+    quickActions.push({ id: "admin", icon: ShieldCheckIcon, title: t("dashboard.actions.admin.title"), description: t("dashboard.actions.admin.description"), color: "from-pink-500 to-rose-600" });
   }
 
   return (
@@ -109,6 +113,7 @@ function Dashboard({ onNavigate }) {
               <button
                 onClick={() => setSidebarOpen(!sidebarOpen)}
                 className="lg:hidden p-2 hover:bg-gray-100 rounded-lg transition-colors"
+                aria-label={t("dashboard.openMenu")}
               >
                 <Bars3Icon className="w-6 h-6 text-gray-700" />
               </button>
@@ -137,6 +142,9 @@ function Dashboard({ onNavigate }) {
         currentPage="dashboard"
       />
 
+      {/* Announces the start tour (M4); demo sessions skip it */}
+      {!isDemo && <TourPrompt />}
+
       {/* Main Content */}
       <main
         className={`transition-all duration-300 p-6 lg:p-8 ${
@@ -147,14 +155,15 @@ function Dashboard({ onNavigate }) {
           {/* Welcome Header */}
           <div className="mb-8">
             <h1 className="text-4xl font-bold text-gray-800 mb-2">
-              Welcome back,{" "}
-              {user?.name?.split(" ")[0] ||
-                user?.email?.split("@")[0] ||
-                "Student"}
-              ! 👋
+              {t("dashboard.welcome", {
+                name:
+                  user?.name?.split(" ")[0] ||
+                  user?.email?.split("@")[0] ||
+                  t("common.student"),
+              })}
             </h1>
             <p className="text-gray-600 text-lg">
-              Here's what's happening with your learning today
+              {t("dashboard.subtitle")}
             </p>
           </div>
 
@@ -162,10 +171,10 @@ function Dashboard({ onNavigate }) {
           <div className="mb-8">
             <div className="mb-6">
               <h2 className="text-2xl font-bold text-gray-800">
-                Where to next? ✨
+                {t("dashboard.whereNext")}
               </h2>
               <p className="text-gray-500 mt-1">
-                Pick up where you left off, or explore something new.
+                {t("dashboard.whereNextHint")}
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -177,6 +186,7 @@ function Dashboard({ onNavigate }) {
                   title={action.title}
                   description={action.description}
                   color={action.color}
+                  ctaLabel={t("dashboard.letsGo")}
                   onClick={() => onNavigate && onNavigate(action.id)}
                 />
               ))}
