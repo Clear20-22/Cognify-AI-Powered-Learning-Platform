@@ -458,6 +458,14 @@ class PaymentService:
         expires_at = payment.get("subscription_expires_at")
         if not expires_at:
             raise PaymentValidationError("Completed payment is missing its subscription period.")
+        # A replayed callback for an older payment must never shorten a newer subscription.
+        user = await self.data_store.get_user(payment["user_id"])
+        if user is None:
+            raise PaymentNotFoundError("Payment account no longer exists.")
+        if user.get("plan") == "pro" and user.get("subscription_payment_id") != payment["id"]:
+            current = self._as_utc(user.get("subscription_expires_at"))
+            if current is not None and current >= self._as_utc(expires_at):
+                return
         updated_user = await self.data_store.update_user(
             payment["user_id"],
             {
@@ -468,6 +476,16 @@ class PaymentService:
         )
         if updated_user is None:
             raise PaymentNotFoundError("Payment account no longer exists.")
+
+    @staticmethod
+    def _as_utc(value: Any) -> Optional[datetime]:
+        if not value:
+            return None
+        try:
+            dt = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+        except ValueError:
+            return None
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
     @staticmethod
     def _subscription_expiry(
