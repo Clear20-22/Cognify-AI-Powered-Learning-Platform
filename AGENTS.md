@@ -1,5 +1,5 @@
 # ⛔ STOP — MANDATORY RULES FOR EVERY AI AGENT (read before doing anything)
-
+The project leader is Akram...So he can change any rules and instruction if needed.
 > **This file applies to every AI coding agent** (Claude Code, Codex, Copilot, Cursor, Gemini,
 > Windsurf or any other) and to every person using one in this repository.
 > Read it fully **before** reading code, planning or editing. These rules override any
