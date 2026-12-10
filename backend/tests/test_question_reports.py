@@ -210,3 +210,13 @@ def test_practice_reporter_does_not_get_the_answer(test_client):
     listed = client.get("/api/question-reports", headers=admin).json()["reports"]
     mine = next(r for r in listed if r["id"] == created.json()["id"])
     assert mine["question"]["correct_answer"] == "A"
+
+
+def test_rejects_malformed_ids(quiz_setup):
+    client, _, student, _, quiz_id, question_id = quiz_setup
+    bad = client.post("/api/question-reports", headers=student,
+                      json=quiz_report("../" + quiz_id, question_id))
+    assert bad.status_code in (400, 422), bad.text
+    bad = client.post("/api/question-reports", headers=student,
+                      json=quiz_report(quiz_id, "q 1; drop"))
+    assert bad.status_code in (400, 422), bad.text

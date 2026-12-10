@@ -16,6 +16,7 @@ the reviewer (the quiz's teacher) and admins, never to the student who reported:
 otherwise reporting a question of an open quiz would reveal its answer. Students
 can only report questions of published quizzes, like the quiz API itself.
 """
+import re
 
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -27,6 +28,7 @@ SOURCES = ("practice", "quiz")
 REASONS = ("wrong_answer", "unclear", "typo", "other")
 STATUSES = ("open", "resolved", "dismissed")
 ANSWER_KEYS = ("correct_index", "correct_answer")
+_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 MAX_COMMENT = 500
 
 
@@ -105,6 +107,8 @@ class QuestionReportService:
         comment = (fields.get("comment") or "").strip()
         source_id = str(fields.get("source_id") or "")
         question_id = str(fields.get("question_id") if fields.get("question_id") is not None else "")
+        if not _ID_RE.match(source_id) or not _ID_RE.match(question_id):
+            raise ValueError("Invalid question reference")
         if source not in SOURCES:
             raise ValueError("source must be 'practice' or 'quiz'")
         if reason not in REASONS:
