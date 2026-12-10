@@ -130,7 +130,7 @@ function Quizzes({ onNavigate }) {
           </p>
         </div>
         {isTeacher && (
-          <button type="button" onClick={() => setView({ mode: "create" })}
+          <button type="button" data-tour="quizzes-new" onClick={() => setView({ mode: "create" })}
             className="inline-flex items-center gap-2 px-5 py-3 bg-red-600 text-white rounded-xl font-semibold hover:bg-red-700">
             <PlusIcon className="w-5 h-5" /> New quiz
           </button>

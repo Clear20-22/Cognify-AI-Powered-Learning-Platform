@@ -789,7 +789,7 @@ function Performance({ onNavigate }) {
                   </div>
 
                   {/* Weak Areas */}
-                  <div className="bg-white rounded-xl p-6 shadow-md border border-gray-100">
+                  <div data-tour="performance-weak" className="bg-white rounded-xl p-6 shadow-md border border-gray-100">
                     <h3 className="text-lg font-bold text-gray-800 mb-3 flex items-center">
                       <span className="text-orange-600 mr-2">📈</span>
                       Areas for Improvement
