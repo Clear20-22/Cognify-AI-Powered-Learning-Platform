@@ -16,6 +16,7 @@ import {
   ClipboardDocumentCheckIcon,
   RectangleStackIcon,
   Cog6ToothIcon,
+  ChevronDownIcon,
 } from "@heroicons/react/24/outline";
 import { useAuth } from "../hooks/useAuth.jsx";
 import Avatar from "./Avatar";
@@ -48,38 +49,76 @@ function Sidebar({
   const displayName = user?.name || user?.email?.split("@")[0] || t("common.guest");
   const handle = user?.email?.split("@")[0] || (isDemo ? "demo" : "");
 
-  // Groups are separated by a divider, like GitHub's account menu.
-  const groups = [];
-  if (!isDemo) {
-    groups.push([{ id: "profile", icon: UserCircleIcon, label: t("nav.profile") }]);
-  }
-  const mainItems = [
-    { id: "dashboard", icon: ChartBarIcon, label: t("nav.dashboard") },
-    { id: "chat", icon: ChatBubbleLeftRightIcon, label: t("nav.chat") },
-    { id: "notes", icon: DocumentTextIcon, label: t("nav.notes") },
-    { id: "documents", icon: BookOpenIcon, label: t("nav.documents") },
-    { id: "practicetest", icon: AcademicCapIcon, label: t("nav.practicetest") },
-    { id: "performance", icon: TrophyIcon, label: t("nav.performance") },
-    { id: "history", icon: ClockIcon, label: t("nav.history") },
+  // Sections (with a heading) hold subsections (with a small label) that hold
+  // items. Untitled sections/subsections render just their items.
+  const item = (id, icon) => ({ id, icon, label: t(`nav.${id}`) });
+  const sections = [
+    { key: "home", sub: [{ items: [item("dashboard", ChartBarIcon)] }] },
+    {
+      key: "study",
+      title: t("nav.sectionStudy"),
+      sub: [
+        {
+          title: t("nav.subLearn"),
+          items: [
+            item("chat", ChatBubbleLeftRightIcon),
+            item("notes", DocumentTextIcon),
+            item("documents", BookOpenIcon),
+          ],
+        },
+        { title: t("nav.subPractice"), items: [item("practicetest", AcademicCapIcon)] },
+        {
+          title: t("nav.subProgress"),
+          items: [item("performance", TrophyIcon), item("history", ClockIcon)],
+        },
+      ],
+    },
   ];
   // Account pages, shown by role (FR-AUTH-07). Demo sessions have no account.
   if (!isDemo) {
-    mainItems.push({ id: "classrooms", icon: BuildingLibraryIcon, label: t("nav.classrooms") });
-    mainItems.push({ id: "courses", icon: RectangleStackIcon, label: t("nav.courses") });
-    mainItems.push({ id: "quizzes", icon: ClipboardDocumentCheckIcon, label: t("nav.quizzes") });
+    sections.push({
+      key: "classes",
+      title: t("nav.sectionClasses"),
+      sub: [
+        {
+          items: [
+            item("classrooms", BuildingLibraryIcon),
+            item("courses", RectangleStackIcon),
+            item("quizzes", ClipboardDocumentCheckIcon),
+          ],
+        },
+      ],
+    });
   }
-  groups.push(mainItems);
-
   const roleItems = [];
   // Teacher dashboard (FR-TDSH-01)
-  if (!isDemo && hasRole("teacher", "admin")) {
-    roleItems.push({ id: "teacher", icon: PresentationChartBarIcon, label: t("nav.teacher") });
+  if (!isDemo && hasRole("teacher", "admin")) roleItems.push(item("teacher", PresentationChartBarIcon));
+  if (hasRole("admin")) roleItems.push(item("admin", ShieldCheckIcon));
+  if (roleItems.length) {
+    sections.push({ key: "teaching", title: t("nav.sectionTeaching"), sub: [{ items: roleItems }] });
   }
-  if (hasRole("admin")) {
-    roleItems.push({ id: "admin", icon: ShieldCheckIcon, label: t("nav.admin") });
-  }
-  if (roleItems.length) groups.push(roleItems);
-  groups.push([{ id: "settings", icon: Cog6ToothIcon, label: t("nav.settings") }]);
+  const accountItems = isDemo ? [] : [item("profile", UserCircleIcon)];
+  accountItems.push(item("settings", Cog6ToothIcon));
+  sections.push({ key: "account", title: t("nav.sectionAccount"), sub: [{ items: accountItems }] });
+
+  // Collapsed sections are remembered between visits. The section holding the
+  // current page always stays open.
+  const [closed, setClosed] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("sidebar.closedSections") || "[]");
+    } catch {
+      return [];
+    }
+  });
+  const toggleSection = (key) => {
+    const next = closed.includes(key) ? closed.filter((k) => k !== key) : [...closed, key];
+    setClosed(next);
+    try {
+      localStorage.setItem("sidebar.closedSections", JSON.stringify(next));
+    } catch {
+      /* storage unavailable */
+    }
+  };
 
   const handleSignOut = async () => {
     clearTourReminder(); // "Remind me later" shows the tour prompt again at next login
@@ -209,14 +248,37 @@ function Sidebar({
 
           {/* Navigation groups */}
           <nav className="flex-1 overflow-y-auto">
-            {groups.map((items, gi) => (
+            {sections.map((section, si) => {
+              const hasActive = section.sub.some((s) => s.items.some((i) => i.id === currentPage));
+              const open = !section.title || hasActive || !closed.includes(section.key);
+              return (
               <div
-                key={gi}
-                className={`py-2 space-y-0.5 ${
-                  gi > 0 ? `border-t ${currentTheme.divider}` : ""
-                }`}
+                key={section.key}
+                className={`py-2 ${si > 0 ? `border-t ${currentTheme.divider}` : ""}`}
               >
-                {items.map((item) => {
+                {section.title && sidebarOpen && (
+                  <button
+                    type="button"
+                    onClick={() => toggleSection(section.key)}
+                    aria-expanded={open}
+                    aria-label={t("nav.toggleSection", { label: section.title })}
+                    className={`w-full flex items-center justify-between px-3 py-1 text-xs font-semibold uppercase tracking-wide ${currentTheme.handleText} hover:opacity-80`}
+                  >
+                    <span>{section.title}</span>
+                    <ChevronDownIcon
+                      className={`w-3.5 h-3.5 transition-transform ${open ? "" : "-rotate-90"}`}
+                    />
+                  </button>
+                )}
+                {(open || !sidebarOpen) &&
+                  section.sub.map((sub, ui) => (
+                <div key={ui} className="space-y-0.5">
+                {sub.title && sidebarOpen && (
+                  <p className={`pl-4 pr-3 pt-2 pb-0.5 text-[11px] ${currentTheme.handleText}`}>
+                    {sub.title}
+                  </p>
+                )}
+                {sub.items.map((item) => {
                   const Icon = item.icon;
                   const isActive = currentPage === item.id;
                   const badge = counts[item.id] || 0;
@@ -243,8 +305,11 @@ function Sidebar({
                     </button>
                   );
                 })}
+                </div>
+                  ))}
               </div>
-            ))}
+              );
+            })}
           </nav>
 
           {/* Sign out, always last */}

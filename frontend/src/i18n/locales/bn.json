@@ -16,6 +16,15 @@
     "student": "শিক্ষার্থী"
   },
   "nav": {
+    "sectionHome": "হোম",
+    "sectionStudy": "নিজে পড়া",
+    "sectionClasses": "আমার ক্লাস",
+    "sectionTeaching": "শিক্ষক ও অ্যাডমিন",
+    "sectionAccount": "অ্যাকাউন্ট",
+    "subLearn": "শেখা",
+    "subPractice": "অনুশীলন",
+    "subProgress": "অগ্রগতি",
+    "toggleSection": "{{label}} দেখাও বা লুকাও",
     "profile": "প্রোফাইল",
     "dashboard": "ড্যাশবোর্ড",
     "chat": "চ্যাট",
