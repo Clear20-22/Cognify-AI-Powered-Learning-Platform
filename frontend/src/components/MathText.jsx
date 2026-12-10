@@ -23,7 +23,12 @@ function splitMath(text) {
     last = match.index + whole.length;
   }
   if (last < text.length) parts.push({ text: text.slice(last) });
-  return parts;
+  // The AI sometimes leaves markdown bold markers ("** If ...") in plain text: drop them.
+  return parts.map((part, i) => {
+    if (part.text === undefined) return part;
+    const clean = part.text.replace(/\*\*/g, "");
+    return { text: i === 0 ? clean.trimStart() : clean };
+  });
 }
 
 function MathText({ text, className = "" }) {
