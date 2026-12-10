@@ -586,6 +586,7 @@ function PracticeTest({ onNavigate }) {
                 </p>
               </div>
               <button
+                data-tour="practice-create"
                 onClick={() => setShowCreateModal(true)}
                 className="px-6 py-3 bg-white text-red-600 rounded-xl font-semibold hover:bg-red-50 transition-colors shadow-lg flex items-center space-x-2"
               >

@@ -11,7 +11,7 @@ import {
 } from "@heroicons/react/24/outline";
 
 function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
-  const [mode, setMode] = useState(initialMode); // 'signin' or 'signup'
+  const [mode, setMode] = useState(initialMode); // 'signin', 'signup', or 'forgot'
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
@@ -28,7 +28,7 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
     teacherInviteCode: "",
   });
 
-  const { signUp, signIn } = useAuth();
+  const { signUp, signIn, requestPasswordReset } = useAuth();
 
   const handleInputChange = (e) => {
     setFormData({
@@ -39,6 +39,13 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
   };
 
   const validateForm = () => {
+    if (mode === "forgot") {
+      if (!formData.email.trim() || !formData.email.includes("@")) {
+        setError("Please enter a valid email address");
+        return false;
+      }
+      return true;
+    }
     if (mode === "signup") {
       if (!formData.consent) {
         setError("Please accept the Privacy Policy and Terms of Service");
@@ -71,7 +78,7 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
       return false;
     }
 
-    if (!formData.password.trim()) {
+    if (mode !== "forgot" && !formData.password.trim()) {
       setError("Please enter a password");
       return false;
     }
@@ -90,7 +97,14 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
       setSuccessMessage(null);
 
       let result;
-      if (mode === "signup") {
+      if (mode === "forgot") {
+        result = await requestPasswordReset(formData.email);
+        if (result.error) {
+          setError(result.error.message);
+        } else {
+          setSuccessMessage(result.message);
+        }
+      } else if (mode === "signup") {
         result = await signUp(
           formData.email,
           formData.password,
@@ -309,7 +323,11 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
 
               <div className="mb-8">
                 <h3 className="text-3xl font-bold text-gray-800 mb-2">
-                  {mode === "signup" ? "Create Account" : "Sign In"}
+                  {mode === "signup"
+                    ? "Create Account"
+                    : mode === "forgot"
+                      ? "Reset Password"
+                      : "Sign In"}
                 </h3>
                 <p className="text-gray-600">
                   {mode === "signup"
@@ -425,6 +443,7 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
                   </div>
                 </div>
 
+                {mode !== "forgot" && (
                 <div>
                   <label className="block text-sm font-semibold text-gray-700 mb-2">
                     Password
@@ -456,6 +475,23 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
                     <p className="mt-1 text-xs text-gray-500">At least 8 characters, with an uppercase letter, a lowercase letter and a digit.</p>
                   )}
                 </div>
+                )}
+
+                {mode === "signin" && (
+                  <div className="text-right">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode("forgot");
+                      setError(null);
+                      setSuccessMessage(null);
+                    }}
+                    className="text-sm text-red-600 hover:text-red-700 font-semibold"
+                  >
+                    Forgot password?
+                  </button>
+                  </div>
+                )}
 
                 {mode === "signup" && (
                   <div>
@@ -546,6 +582,8 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
                     </span>
                   ) : mode === "signup" ? (
                     "Create Account"
+                  ) : mode === "forgot" ? (
+                    "Send Reset Link"
                   ) : (
                     "Sign In"
                   )}
@@ -616,13 +654,23 @@ function AuthModal({ onClose, onSuccess, initialMode = "signin" }) {
                 <p className="text-gray-600">
                   {mode === "signup"
                     ? "Already have an account?"
-                    : "Don't have an account?"}{" "}
+                    : mode === "forgot"
+                      ? "Remembered your password?"
+                      : "Don't have an account?"}{" "}
                   <button
                     type="button"
-                    onClick={switchMode}
+                    onClick={() => {
+                      if (mode === "forgot") {
+                        setMode("signin");
+                        setError(null);
+                        setSuccessMessage(null);
+                      } else {
+                        switchMode();
+                      }
+                    }}
                     className="text-red-600 hover:text-red-700 font-semibold hover:underline"
                   >
-                    {mode === "signup" ? "Sign In" : "Sign Up"}
+                    {mode === "signup" ? "Sign In" : mode === "forgot" ? "Sign In" : "Sign Up"}
                   </button>
                 </p>
               </div>

@@ -276,7 +276,7 @@ export function AuthProvider({ children }) {
       link.remove();
       URL.revokeObjectURL(url);
       return { error: null };
-    } catch (error) {
+    } catch {
       return { error: { message: "Network error. Please try again." } };
     }
   };
@@ -296,7 +296,58 @@ export function AuthProvider({ children }) {
       localStorage.removeItem("user");
       localStorage.removeItem("access_token");
       return { error: null };
-    } catch (error) {
+    } catch {
+      return { error: { message: "Network error. Please try again." } };
+    }
+  };
+
+  const requestPasswordReset = async (email) => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/password-reset/request`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        return { error: { message: getErrorMessage(data, "Could not request password reset") } };
+      }
+      return { error: null, message: data.message };
+    } catch {
+      return { error: { message: "Network error. Please try again." } };
+    }
+  };
+
+  const confirmEmailVerification = async (token) => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/email-verification/confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        return { error: { message: getErrorMessage(data, "Could not verify email") } };
+      }
+      return { error: null, message: data.message };
+    } catch {
+      return { error: { message: "Network error. Please try again." } };
+    }
+  };
+
+  const confirmPasswordReset = async (token, newPassword) => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/password-reset/confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, new_password: newPassword }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        return { error: { message: getErrorMessage(data, "Could not reset password") } };
+      }
+      return { error: null, message: data.message };
+    } catch {
       return { error: { message: "Network error. Please try again." } };
     }
   };
@@ -346,6 +397,9 @@ export function AuthProvider({ children }) {
     changePassword,
     exportAccount,
     deleteAccount,
+    requestPasswordReset,
+    confirmEmailVerification,
+    confirmPasswordReset,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

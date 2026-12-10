@@ -281,7 +281,7 @@ study those topics with the AI.*
 *Mim and Sojib also have the Phase 1 items above, which come first.*
 
 ### 🟡 AKRAM — Accounts, security, institutions
-- [ ] 🔴 **A1** Password reset by email link + email verification on signup — `W1, W2` *(4 d)*
+- [x] 🔴 **A1** Password reset by email link + email verification on signup — `W1, W2` *(4 d)*
 - [x] 🔴 **A2** Restore `FR-AUTH-03`: min 8 chars, upper + lower + digit, in signup and change-password — `W3` *(0.5 d)*
 - [x] 🔴 **A3** Confirm login lockout covers every login path; add per-IP rate-limit — `W6` *(1 d)*
 - [x] 🔴 **A4** Teacher role needs admin approval or an institution invite code — `W4` *(2 d)*
