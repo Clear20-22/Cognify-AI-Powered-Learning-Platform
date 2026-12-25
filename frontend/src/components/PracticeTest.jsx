@@ -3,6 +3,8 @@ import { useAuth, useUserId } from "../hooks/useAuth.jsx";
 import { apiService } from "../services/apiService.js";
 import Avatar from "./Avatar";
 import Sidebar from "./Sidebar";
+import ReportQuestionButton from "./quizzes/ReportQuestionButton";
+
 import MathText from "./MathText";
 import {
   SparklesIcon,
@@ -1167,6 +1169,14 @@ function PracticeTest({ onNavigate }) {
                       }
                     )}
                   </div>
+                  {/* M6: flag a wrong AI question (key resets the form per question) */}
+                  <ReportQuestionButton
+                    key={currentQuestion}
+                    source="practice"
+                    sourceId={activeExam.id || activeExam._id}
+                    questionId={currentQuestion}
+                    className="mt-4"
+                  />
                 </div>
 
                 {/* Navigation Buttons */}
@@ -1379,6 +1389,13 @@ function PracticeTest({ onNavigate }) {
                         </p>
                       </div>
                     )}
+                    {/* M6: practice questions are AI-made, so let students flag wrong ones */}
+                    <ReportQuestionButton
+                      source="practice"
+                      sourceId={examResults.id || examResults._id || examResults.exam_id}
+                      questionId={idx}
+                      className="mt-3"
+                    />
                   </div>
                 );
               })}
