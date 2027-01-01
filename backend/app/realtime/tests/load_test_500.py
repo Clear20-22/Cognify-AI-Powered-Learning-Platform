@@ -7,6 +7,9 @@ import os
 import statistics
 import time
 from pathlib import Path
+import secrets
+import socket
+import sys
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -102,6 +105,11 @@ async def run(base_url, teacher_token, student_tokens, concurrency, timeout):
         connect_seconds = time.perf_counter() - connect_started
         if failures:
             kinds = ", ".join(sorted({type(error).__name__ for error in failures}))
+            print(f"Connected students: {len(sockets)}/{STUDENT_COUNT}")
+            print(f"Connect wall time: {connect_seconds:.3f}s")
+            if latencies:
+                print(f"Connect latency p50: {statistics.median(latencies):.1f}ms")
+                print(f"Connect latency p95: {_percentile(latencies, 0.95):.1f}ms")
             raise RuntimeError(f"{len(failures)} of {STUDENT_COUNT} students failed to connect ({kinds})")
 
         room = await _api_request_async(
@@ -147,15 +155,86 @@ async def run(base_url, teacher_token, student_tokens, concurrency, timeout):
                 print(f"Cleanup warning: room may need manual closure ({type(exc).__name__})")
 
 
+async def run_local_demo(concurrency, timeout):
+    """Run the same 500-socket check with isolated in-memory test identities."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    backend_path = Path(__file__).resolve().parents[3]
+    sys.path.insert(0, str(backend_path))
+    os.environ.update({
+        "DEBUG": "false",
+        "MONGODB_URI": "",
+        "REDIS_URL": "",
+        "GROQ_API_KEY": "",
+        "GEMINI_API_KEY": "",
+        "SECRET_KEY": "local-load-only-" + secrets.token_urlsafe(48),
+    })
+
+    import uvicorn
+    from app.core.security import create_access_token
+    from main import app
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+
+    server = uvicorn.Server(uvicorn.Config(
+        app, host="127.0.0.1", port=port, log_level="error", access_log=False,
+        workers=1,
+    ))
+    server_task = asyncio.create_task(server.serve())
+    try:
+        for _ in range(200):
+            if server.started:
+                break
+            if server_task.done():
+                await server_task
+                raise RuntimeError("Local ASGI server exited before startup")
+            await asyncio.sleep(0.05)
+        if not server.started:
+            raise RuntimeError("Local ASGI server did not start within 10 seconds")
+
+        store = app.state.data_store
+        teacher_id = "load-test-teacher"
+        await store.add_user(teacher_id, {
+            "email": "load-teacher@local.invalid", "full_name": "Load Test Teacher",
+            "role": "teacher", "is_active": True,
+        })
+        teacher_token = create_access_token({"sub": teacher_id})
+        student_tokens = []
+        for index in range(STUDENT_COUNT):
+            student_id = f"load-test-student-{index:03d}"
+            await store.add_user(student_id, {
+                "email": f"{student_id}@local.invalid", "full_name": f"Load Student {index:03d}",
+                "role": "student", "is_active": True,
+            })
+            student_tokens.append(create_access_token({"sub": student_id}))
+
+        print("Local-only run: in-memory datastore, one Uvicorn worker, no Redis.")
+        await run(f"http://127.0.0.1:{port}", teacher_token, student_tokens, concurrency, timeout)
+    finally:
+        server.should_exit = True
+        await server_task
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base-url", required=True, help="Staging backend origin, e.g. https://api.example.com")
-    parser.add_argument("--students-file", required=True, help="JSON file containing 500 distinct student JWTs")
+    parser.add_argument("--base-url", help="Staging backend origin, e.g. https://api.example.com")
+    parser.add_argument("--students-file", help="JSON file containing 500 distinct student JWTs")
+    parser.add_argument("--local-demo", action="store_true", help="Run locally with isolated in-memory users")
     parser.add_argument("--concurrency", type=int, default=50)
     parser.add_argument("--timeout", type=int, default=30)
     args = parser.parse_args()
     if args.concurrency < 1 or args.timeout < 1:
         parser.error("--concurrency and --timeout must be positive")
+    if args.local_demo:
+        if args.base_url or args.students_file:
+            parser.error("--local-demo cannot be combined with --base-url or --students-file")
+        asyncio.run(run_local_demo(args.concurrency, args.timeout))
+        return
+    if not args.base_url or not args.students_file:
+        parser.error("--base-url and --students-file are required unless --local-demo is used")
     teacher_token = os.getenv("LIVE_LOAD_TEACHER_TOKEN")
     if not teacher_token:
         parser.error("Set LIVE_LOAD_TEACHER_TOKEN in the environment")
