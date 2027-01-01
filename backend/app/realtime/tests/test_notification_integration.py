@@ -15,7 +15,8 @@ class Store:
         self.classroom = {"id": "class-1", "student_ids": ["member", "inactive", "owner", "member", "teacher-member"]}
         self.submission = {"id": "sub-1", "assignment_id": "asg-1", "student_id": "member", "status": "graded"}
         self.users = {
-            "member": {"id": "member", "role": "student", "is_active": True},
+            "member": {"id": "member", "role": "student", "is_active": True,
+                       "email": "member@example.test"},
             "other": {"id": "other", "role": "student", "is_active": True},
             "inactive": {"id": "inactive", "role": "student", "is_active": False},
             "owner": {"id": "owner", "role": "teacher", "is_active": True},
@@ -53,9 +54,18 @@ class Broker:
         self.calls.append(notification)
 
 
+class EmailService:
+    def __init__(self):
+        self.calls = []
+
+    async def send(self, recipient, subject, body):
+        self.calls.append((recipient, subject, body))
+
+
 def _observe(store, payload, *, method="POST", path="/api/assignments", status=201,
-             headers=None, chunks=None, broker=None, scope_type="http"):
+             headers=None, chunks=None, broker=None, scope_type="http", email_service=None):
     broker = broker or Broker()
+    email_service = email_service or EmailService()
     forwarded = []
     original = [{"type": "http.response.start", "status": status,
                  "headers": headers if headers is not None else [(b"content-type", b"application/json")]}]
@@ -80,7 +90,7 @@ def _observe(store, payload, *, method="POST", path="/api/assignments", status=2
     async def send(message):
         forwarded.append(message)
 
-    application = SimpleNamespace(state=SimpleNamespace(data_store=store))
+    application = SimpleNamespace(state=SimpleNamespace(data_store=store, email_service=email_service))
     scope = {"type": scope_type, "method": method, "path": path, "headers": [], "app": application}
     asyncio.run(RealtimeNotificationMiddleware(app, service_factory=factory)(scope, receive, send))
     assert forwarded == original, "The notification observer must preserve the source response exactly"
@@ -114,16 +124,21 @@ def test_classroom_recipients_are_deduplicated_and_published_in_bounded_batches(
 
 def test_grade_notification_targets_saved_submission_owner_without_marks_or_feedback():
     store = Store()
+    email_service = EmailService()
     calls, _ = _observe(
         store, {"id": "sub-1", "assignment_id": "asg-1", "student_id": "other",
                 "status": "graded", "marks": 93, "feedback": "private feedback"},
         method="PATCH", path="/api/assignments/asg-1/submissions/sub-1/grade", status=200,
+        email_service=email_service,
     )
     assert len(calls) == 1
     assert calls[0]["recipient_ids"] == ["member"]
     assert calls[0]["event"] == "marks_released"
     encoded = json.dumps(calls)
     assert "93" not in encoded and "private feedback" not in encoded and "other" not in encoded
+    assert len(email_service.calls) == 1
+    assert email_service.calls[0][0:2] == ("member@example.test", "Your assignment has been graded")
+    assert "93" not in email_service.calls[0][2] and "private feedback" not in email_service.calls[0][2]
 
 
 def test_valid_maximum_unicode_answer_and_feedback_still_produce_grade_notification():
