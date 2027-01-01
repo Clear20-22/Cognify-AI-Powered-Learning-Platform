@@ -174,6 +174,28 @@ class LiveConnectionManager:
 
         await asyncio.gather(*(send(user_id, connection) for user_id, connection in connections))
 
+    async def broadcast_participant_joined(self, room_code: str, participant: dict,
+                                           participant_count: int, exclude=None):
+        """Send a small join delta instead of rebroadcasting every full leaderboard."""
+        connections = [(user_id, connection)
+                       for user_id, user_connections in self._rooms.get(room_code, {}).items()
+                       for connection in user_connections.values()
+                       if connection.websocket is not exclude]
+        message = {
+            "type": "participant_joined",
+            "participant": dict(participant),
+            "participant_count": participant_count,
+        }
+
+        async def send(user_id, connection):
+            try:
+                await connection.send(message, self.send_timeout)
+            except Exception:
+                self.remove(room_code, user_id, connection.websocket)
+                await _close(connection.websocket)
+
+        await asyncio.gather(*(send(user_id, connection) for user_id, connection in connections))
+
     async def close_room(self, room_code: str):
         connections = [connection for user_connections in self._rooms.pop(room_code, {}).values()
                        for connection in user_connections.values()]

@@ -79,7 +79,9 @@ def test_actual_app_pushes_questions_scores_once_and_restores_reconnected_studen
         assert _authenticate(host, tokens["host"])["session"]["is_host"] is True
         with client.websocket_connect(f"/ws/live/{code}") as student:
             assert _authenticate(student, tokens["student"])["session"]["participant_count"] == 1
-            host.receive_json()  # Joining broadcasts the new participant to the teacher.
+            joined = host.receive_json()
+            assert joined["type"] == "participant_joined"
+            assert joined["participant"]["user_id"] == "student"
             started = perf_counter()
             host.send_json({"type": "advance"})
             assert host.receive_json()["session"]["status"] == "active"

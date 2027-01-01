@@ -31,7 +31,9 @@ with TestClient(app) as client:
    student.send_json({'type':'authenticate','token':tokens['student']})
    state=student.receive_json()['session']
    assert state['participant_count']==1
-   assert host.receive_json()['session']['participant_count']==1
+   joined=host.receive_json()
+   assert joined['type']=='participant_joined'
+   assert joined['participant_count']==1
    started=perf_counter()
    host.send_json({'type':'advance'})
    assert host.receive_json()['session']['status']=='active'

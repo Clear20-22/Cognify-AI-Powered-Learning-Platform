@@ -89,6 +89,20 @@ class _Socket:
 
         await asyncio.wait_for(matching_state(), timeout=1)
 
+    async def wait_for_participant_count(self, participant_count):
+        async def matching_update():
+            while True:
+                await self.received.wait()
+                self.received.clear()
+                if any(
+                    message.get("type") == "participant_joined"
+                    and message.get("participant_count") == participant_count
+                    for message in self.messages
+                ):
+                    return
+
+        await asyncio.wait_for(matching_update(), timeout=1)
+
 
 @pytest.mark.asyncio
 async def test_live_room_changes_reach_sockets_on_another_worker(teacher, student, quiz_payload):
@@ -102,15 +116,15 @@ async def test_live_room_changes_reach_sockets_on_another_worker(teacher, studen
         await first.connect(session["room_code"], teacher, host_socket)
         await second.join_session(session["room_code"], student)
 
-        await host_socket.wait_for_session(1)
+        await host_socket.wait_for_participant_count(1)
 
-        state = next(
-            message["session"]
+        update = next(
+            message
             for message in reversed(host_socket.messages)
-            if message.get("type") == "state"
+            if message.get("type") == "participant_joined"
         )
-        assert state["participant_count"] == 1
-        assert state["leaderboard"][0]["user_id"] == student["id"]
+        assert update["participant_count"] == 1
+        assert update["participant"]["user_id"] == student["id"]
     finally:
         await first.close()
         await second.close()
