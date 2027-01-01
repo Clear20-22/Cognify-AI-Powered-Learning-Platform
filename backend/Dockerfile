@@ -8,8 +8,12 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# curl is used by the container health check.
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
+# curl is used by the container health check. Tesseract and Poppler power
+# OCR for scanned PDFs in the existing document extraction fallback.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      curl \
+      poppler-utils \
+      tesseract-ocr \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements & install dependencies
@@ -30,4 +34,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD sh -c 'curl -f http://localhost:${PORT:-8000}/health || exit 1'
 
 # Run one ASGI worker: current WebSocket room fan-out is process-local.
-CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]
+CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --proxy-headers --forwarded-allow-ips='*'"]
