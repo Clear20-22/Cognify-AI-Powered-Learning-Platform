@@ -26,6 +26,7 @@ load_dotenv()
 
 # Core imports
 from app.core.config import get_settings
+from app.analytics import ProductAnalyticsMiddleware
 
 # Database imports
 from app.database import Database
@@ -120,6 +121,7 @@ app = FastAPI(
         "name": "MIT",
     }
 )
+app.add_middleware(ProductAnalyticsMiddleware)
 
 # ============================================================================
 # CORS Middleware
