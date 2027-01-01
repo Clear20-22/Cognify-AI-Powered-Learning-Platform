@@ -18,6 +18,8 @@ services:
         sync: false
       - key: MONGODB_URI
         sync: false
+      - key: REDIS_URL
+        sync: false
       - key: SECRET_KEY
         generateValue: true
       - key: GROQ_API_KEY

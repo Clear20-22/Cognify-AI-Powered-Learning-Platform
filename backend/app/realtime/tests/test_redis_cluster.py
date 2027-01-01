@@ -144,3 +144,33 @@ async def test_private_notifications_reach_subscribers_on_another_worker():
     finally:
         await first.close()
         await second.close()
+
+
+@pytest.mark.asyncio
+async def test_shared_room_lock_rejects_concurrent_duplicate_answers(teacher, student, quiz_payload):
+    shared = _SharedRedis()
+    repository = MemoryLiveRepository()
+    first = LiveQuizService(repository=repository, redis_client=_FakeRedis(shared))
+    second = LiveQuizService(repository=repository, redis_client=_FakeRedis(shared))
+    try:
+        session = await first.create_session(teacher, quiz_payload)
+        await first.join_session(session["room_code"], student)
+        active = await first.advance(session["room_code"], teacher)
+        question_id = active["question"]["id"]
+
+        results = await asyncio.gather(
+            first.answer(session["room_code"], student, question_id, 1),
+            second.answer(session["room_code"], student, question_id, 1),
+            return_exceptions=True,
+        )
+
+        assert sum(not isinstance(result, Exception) for result in results) == 1
+        errors = [result for result in results if isinstance(result, Exception)]
+        assert len(errors) == 1
+        assert getattr(errors[0], "code", None) == "already_answered"
+        state = await second.snapshot(session["room_code"], student)
+        assert state["answered_count"] == 1
+        assert state["leaderboard"][0]["score"] == 1000
+    finally:
+        await first.close()
+        await second.close()
