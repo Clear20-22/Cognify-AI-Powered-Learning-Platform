@@ -11,8 +11,11 @@ services:
       HOST: 0.0.0.0
       DEBUG: "false"
       DATABASE_NAME: ${DATABASE_NAME:-cognify_db}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     ports:
       - "8000:8000"
+    depends_on:
+      - redis
     restart: unless-stopped
 
   frontend:
@@ -23,4 +26,8 @@ services:
       - "80:80"
     depends_on:
       - backend
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
     restart: unless-stopped

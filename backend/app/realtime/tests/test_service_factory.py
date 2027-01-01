@@ -77,6 +77,14 @@ def test_configured_but_disconnected_mongo_rejects_live_operations_instead_of_lo
     asyncio.run(scenario())
 
 
+def test_redis_requires_persistent_mongo_storage(monkeypatch):
+    monkeypatch.delenv("MONGODB_URI", raising=False)
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
+    service = get_live_service(connection())
+    assert isinstance(service.repository, UnavailableLiveRepository)
+    asyncio.run(service.close())
+
+
 @pytest.mark.parametrize("stream", ["room", "notifications"])
 def test_storage_failure_closes_sockets_with_a_retryable_code_not_an_auth_denial(monkeypatch, stream, teacher):
     monkeypatch.setenv("MONGODB_URI", "configured-but-never-used-by-this-test")

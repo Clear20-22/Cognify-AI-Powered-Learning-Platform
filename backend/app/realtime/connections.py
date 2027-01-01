@@ -1,6 +1,8 @@
 """Bounded WebSocket fan-out and durable private notifications."""
 
 import asyncio
+import json
+import logging
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -8,6 +10,90 @@ from typing import Any, Callable
 from uuid import uuid4
 
 from .models import LiveQuizError
+
+
+logger = logging.getLogger(__name__)
+
+
+class RedisEventBus:
+    """Fan out state-change events to WebSocket connections on other workers."""
+
+    CHANNEL = "cognify:realtime:events"
+
+    def __init__(self, client):
+        self.client = client
+        self.instance_id = uuid4().hex
+        self._pubsub = None
+        self._task = None
+        self._handler = None
+        self._start_lock = asyncio.Lock()
+        self._dispatches = set()
+
+    async def start(self, handler):
+        async with self._start_lock:
+            if self._task is not None and not self._task.done():
+                return
+            self._handler = handler
+            self._pubsub = self.client.pubsub()
+            await self._pubsub.subscribe(self.CHANNEL)
+            self._task = asyncio.create_task(self._listen())
+
+    async def publish(self, event, **payload):
+        if self._task is None or self._task.done():
+            raise LiveQuizError(503, "realtime_unavailable", "Shared real-time delivery is unavailable.")
+        message = {"origin": self.instance_id, "event": event, **payload}
+        try:
+            await self.client.publish(self.CHANNEL, json.dumps(message, separators=(",", ":")))
+        except Exception as exc:
+            logger.warning("Redis real-time publish failed (%s)", type(exc).__name__)
+            raise LiveQuizError(503, "realtime_unavailable", "Shared real-time delivery is unavailable.") from exc
+
+    async def _dispatch(self, message):
+        try:
+            await self._handler(message)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Redis real-time event handling failed (%s)", type(exc).__name__)
+
+    async def _listen(self):
+        while True:
+            try:
+                async for message in self._pubsub.listen():
+                    if message.get("type") != "message":
+                        continue
+                    try:
+                        payload = json.loads(message.get("data", ""))
+                    except (TypeError, ValueError):
+                        logger.warning("Ignoring malformed Redis real-time event")
+                        continue
+                    if (not isinstance(payload, dict) or payload.get("origin") == self.instance_id
+                            or not isinstance(payload.get("event"), str)):
+                        continue
+                    task = asyncio.create_task(self._dispatch(payload))
+                    self._dispatches.add(task)
+                    task.add_done_callback(self._dispatches.discard)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("Redis real-time subscription interrupted (%s)", type(exc).__name__)
+                await asyncio.sleep(1)
+                try:
+                    await self._pubsub.subscribe(self.CHANNEL)
+                except Exception as subscribe_exc:
+                    logger.warning("Redis real-time resubscribe failed (%s)", type(subscribe_exc).__name__)
+
+    async def close(self):
+        if self._task is not None:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+            self._task = None
+        if self._dispatches:
+            await asyncio.gather(*self._dispatches, return_exceptions=True)
+            self._dispatches.clear()
+        if self._pubsub is not None:
+            await self._pubsub.aclose()
+            self._pubsub = None
 
 
 @dataclass
@@ -101,18 +187,21 @@ class NotificationBroker:
 
     Integrating services must derive recipient IDs from their own authorization
     rules before calling publish. There is intentionally no client publish API.
-    Socket delivery requires a single backend process; replay can be durable.
+    Redis optionally fans out private events to sockets on other workers.
     """
 
     EVENTS = frozenset({"quiz_published", "assignment_created", "marks_released"})
 
-    def __init__(self, max_users=5000, history_size=50, send_timeout=0.5, repository=None):
+    def __init__(self, max_users=5000, history_size=50, send_timeout=0.5, repository=None,
+                 event_bus=None, ensure_started=None):
         if max_users < 1 or history_size < 1:
             raise ValueError("Notification limits must be positive")
         self.max_users = max_users
         self.history_size = history_size
         self.send_timeout = send_timeout
         self.repository = repository
+        self.event_bus = event_bus
+        self.ensure_started = ensure_started
         self._history: OrderedDict[str, deque] = OrderedDict()
         self._connections: dict[str, dict[int, _Connection]] = {}
         self._sockets: dict[int, _Connection] = {}
@@ -137,10 +226,14 @@ class NotificationBroker:
         return self.recent(user_id)
 
     async def recent_history(self, user_id):
+        if self.ensure_started is not None:
+            await self.ensure_started()
         async with self._lock:
             return await self._load_history(user_id)
 
     async def dismiss(self, user_id, notification_ids):
+        if self.ensure_started is not None:
+            await self.ensure_started()
         async with self._lock:
             if self.repository is not None:
                 try:
@@ -162,9 +255,13 @@ class NotificationBroker:
                     await _close(connection.websocket)
 
             await asyncio.gather(*(send(connection) for connection in list(self._connections.get(user_id, {}).values())))
+            if self.event_bus is not None:
+                await self.event_bus.publish("notification_dismissed", user_id=user_id)
             return self.recent(user_id)
 
     async def subscribe(self, user_id: str, websocket):
+        if self.ensure_started is not None:
+            await self.ensure_started()
         async with self._lock:
             await self._load_history(user_id)
             if user_id not in self._connections and len(self._connections) >= self.max_users:
@@ -203,6 +300,8 @@ class NotificationBroker:
         await connection.send(payload, self.send_timeout)
 
     async def publish(self, recipient_ids, event: str, title: str, message: str, room_code=None):
+        if self.ensure_started is not None:
+            await self.ensure_started()
         if event not in self.EVENTS:
             raise LiveQuizError(400, "invalid_notification", "Unsupported notification event")
         if not isinstance(title, str) or not title.strip() or len(title) > 150:
@@ -241,13 +340,37 @@ class NotificationBroker:
                 self._history.move_to_end(user_id)
                 self._history[user_id].append(dict(notification))
 
-            async def send(user_id, connection):
+            await self._deliver(recipients, notification)
+            if self.event_bus is not None:
+                await asyncio.gather(*(
+                    self.event_bus.publish("notification", user_id=user_id, notification=notification)
+                    for user_id in recipients
+                ))
+        return dict(notification)
+
+    async def deliver_remote(self, user_id, notification):
+        await self._deliver([user_id], notification)
+
+    async def refresh_remote_history(self, user_id):
+        async with self._lock:
+            history = await self._load_history(user_id)
+
+            async def send(connection):
                 try:
-                    await connection.send({"type": "notification", "notification": notification}, self.send_timeout)
+                    await connection.send({"type": "notifications", "notifications": history}, self.send_timeout)
                 except Exception:
                     self.unsubscribe(user_id, connection.websocket)
                     await _close(connection.websocket)
 
-            await asyncio.gather(*(send(user_id, connection) for user_id in recipients
-                                   for connection in list(self._connections.get(user_id, {}).values())))
-        return dict(notification)
+            await asyncio.gather(*(send(connection) for connection in list(self._connections.get(user_id, {}).values())))
+
+    async def _deliver(self, recipient_ids, notification):
+        async def send(user_id, connection):
+            try:
+                await connection.send({"type": "notification", "notification": notification}, self.send_timeout)
+            except Exception:
+                self.unsubscribe(user_id, connection.websocket)
+                await _close(connection.websocket)
+
+        await asyncio.gather(*(send(user_id, connection) for user_id in recipient_ids
+                               for connection in list(self._connections.get(user_id, {}).values())))

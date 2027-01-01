@@ -63,7 +63,10 @@ comes back (e.g. from an old branch) — if that happens, delete it in your bran
   `CORS_ORIGINS` (JSON array of the exact frontend origin), `GROQ_API_KEY` (optionally
   `GEMINI_API_KEY`) in the Render dashboard; Render generates `SECRET_KEY`.
   Also set `REFRESH_COOKIE_SECURE=true`, `REFRESH_COOKIE_SAMESITE=none`, and run Uvicorn with proxy headers.
-- Keep **one** backend instance/worker until Redis (N3) exists — sockets and room locks are per process.
+- Keep one Uvicorn worker per instance. Live room mutations use a Redis distributed lock and
+  broadcasts use Redis pub/sub when `REDIS_URL` is configured. The Blueprint leaves the instance
+  count at one; provision Redis in the same region and scale the web service only after validating
+  the deployed Redis connection and WSS flow.
 - Frontend: set `VITE_API_URL` to the backend HTTPS URL; sockets use `wss://` automatically.
 - Atlas: allow only the backend's outbound IPs; use a least-privilege database user.
 - Rollback: Render → Events → Roll back (does not revert data — back up first).
