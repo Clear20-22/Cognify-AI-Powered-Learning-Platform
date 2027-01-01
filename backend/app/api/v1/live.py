@@ -1,11 +1,12 @@
 """Live quiz HTTP and WebSocket adapters, owned by Masum (FR-RT-01..07)."""
 
 import asyncio
+import logging
 import os
 from collections import deque
 from time import monotonic
 
-from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect, status
 from pydantic import ValidationError
 from starlette.requests import HTTPConnection
 
@@ -16,9 +17,18 @@ from app.realtime.auth import (
 from app.realtime.models import DismissNotificationsRequest, LiveAnswerRequest, LiveSessionCreate
 from app.realtime.repository import MongoLiveRepository, UnavailableLiveRepository
 from app.realtime.service import LiveQuizError, LiveQuizService
+from app.realtime.webpush import (
+    PushConfigurationError,
+    PushSubscriptionDeleteRequest,
+    PushSubscriptionError,
+    PushSubscriptionRequest,
+    WebPushConfig,
+    WebPushService,
+)
 
 router = APIRouter(prefix="/live", tags=["Live Quiz"])
 ws_router = APIRouter(tags=["Live Quiz WebSockets"])
+logger = logging.getLogger(__name__)
 
 
 def get_live_service(connection: HTTPConnection) -> LiveQuizService:
@@ -37,7 +47,10 @@ def get_live_service(connection: HTTPConnection) -> LiveQuizService:
             repository = UnavailableLiveRepository()
         else:
             repository = None
-        connection.app.state.live_quiz_service = LiveQuizService(repository=repository, redis_client=redis_client)
+        push_service = WebPushService(database) if database is not None else None
+        connection.app.state.live_quiz_service = LiveQuizService(
+            repository=repository, redis_client=redis_client, push_service=push_service
+        )
     return connection.app.state.live_quiz_service
 
 
@@ -59,6 +72,69 @@ async def dismiss_notifications(payload: DismissNotificationsRequest, request: R
                                 user: dict = Depends(require_live_member)):
     history = await _http_result(get_live_service(request).notifications.dismiss(user["id"], payload.notification_ids))
     return {"notifications": history}
+
+
+def _web_push_service(request):
+    service = get_live_service(request).notifications.push_service
+    if service is None:
+        raise HTTPException(
+            503, detail={"code": "push_storage_unavailable", "message": "Web Push storage is unavailable."}
+        )
+    return service
+
+
+@router.get("/push/vapid-public-key")
+async def vapid_public_key():
+    config = WebPushConfig.from_environment()
+    if not config.is_configured:
+        raise HTTPException(
+            503, detail={"code": "push_not_configured", "message": "Web Push is not configured."}
+        )
+    return {"public_key": config.public_key}
+
+
+@router.post("/push/subscriptions", status_code=status.HTTP_201_CREATED)
+async def register_push_subscription(
+    payload: PushSubscriptionRequest,
+    request: Request,
+    user: dict = Depends(require_live_member),
+):
+    service = _web_push_service(request)
+    try:
+        await service.subscribe(user["id"], payload)
+    except PushConfigurationError as exc:
+        raise HTTPException(
+            503, detail={"code": "push_not_configured", "message": str(exc)}
+        ) from exc
+    except PushSubscriptionError as exc:
+        raise HTTPException(
+            exc.status_code, detail={"code": exc.code, "message": str(exc)}
+        ) from exc
+    except Exception as exc:
+        logger.warning("Web Push subscription could not be saved (%s)", type(exc).__name__)
+        raise HTTPException(
+            503, detail={"code": "push_storage_unavailable", "message": "Web Push subscription could not be saved."}
+        ) from exc
+    return {"registered": True}
+
+
+@router.delete("/push/subscriptions", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_push_subscription(
+    payload: PushSubscriptionDeleteRequest,
+    request: Request,
+    user: dict = Depends(require_live_member),
+):
+    try:
+        await _web_push_service(request).unsubscribe(user["id"], payload.endpoint)
+    except PushSubscriptionError as exc:
+        raise HTTPException(
+            exc.status_code, detail={"code": exc.code, "message": str(exc)}
+        ) from exc
+    except Exception as exc:
+        logger.warning("Web Push subscription could not be removed (%s)", type(exc).__name__)
+        raise HTTPException(
+            503, detail={"code": "push_storage_unavailable", "message": "Web Push subscription could not be removed."}
+        ) from exc
 
 
 @router.post("/sessions", status_code=201)
