@@ -151,6 +151,10 @@ class LiveQuizService:
             user_id = message.get("user_id")
             if isinstance(user_id, str):
                 await self.notifications.refresh_remote_history(user_id)
+        elif event == "notification_user_deleted":
+            user_id = message.get("user_id")
+            if isinstance(user_id, str):
+                await self.notifications.forget_remote_user(user_id)
 
     async def _refresh_room(self, code):
         document = await self.repository.load_room(code)

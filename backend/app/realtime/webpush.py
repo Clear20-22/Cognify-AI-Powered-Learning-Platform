@@ -185,6 +185,11 @@ class WebPushService:
         result = await self.collection.delete_one({"_id": endpoint_id, "user_id": user_id})
         return result.deleted_count == 1
 
+    async def delete_user_subscriptions(self, user_id):
+        await self.initialize()
+        result = await self.collection.delete_many({"user_id": user_id})
+        return result.deleted_count
+
     async def send_to_users(self, recipient_ids, notification):
         if not self.config.is_configured:
             if not self._warned_unconfigured:
