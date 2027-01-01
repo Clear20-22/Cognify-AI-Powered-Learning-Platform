@@ -128,6 +128,19 @@ class LiveQuizService:
                         raise
                     return
                 await self._broadcast(room, publish_cluster=False)
+        elif event == "participant_joined":
+            room_code = message.get("room_code")
+            participant = message.get("participant")
+            participant_count = message.get("participant_count")
+            if (isinstance(room_code, str) and isinstance(participant, dict)
+                    and isinstance(participant.get("user_id"), str)
+                    and isinstance(participant.get("name"), str)
+                    and type(participant.get("score")) is int
+                    and type(participant.get("answered_count")) is int
+                    and type(participant_count) is int and participant_count >= 0):
+                await self.connections.broadcast_participant_joined(
+                    room_code, participant, participant_count
+                )
         elif event == "notification":
             user_id = message.get("user_id")
             notification = message.get("notification")
@@ -327,6 +340,24 @@ class LiveQuizService:
         if self.event_bus is not None and publish_cluster:
             await self.event_bus.publish("room_changed", room_code=room.room_code)
 
+    async def _broadcast_participant_joined(self, room, user_id, exclude=None):
+        participant = room.participants[user_id]
+        update = {
+            "user_id": participant.user_id,
+            "name": participant.name,
+            "score": participant.score,
+            "answered_count": len(participant.answers),
+        }
+        count = len(room.participants)
+        await self.connections.broadcast_participant_joined(
+            room.room_code, update, count, exclude=exclude
+        )
+        if self.event_bus is not None:
+            await self.event_bus.publish(
+                "participant_joined", room_code=room.room_code,
+                participant=update, participant_count=count,
+            )
+
     def _join(self, room, user):
         user_id, role = self._identity(user)
         if user_id == room.host_id and role == "teacher":
@@ -375,27 +406,36 @@ class LiveQuizService:
         return self._snapshot(room, host_id)
 
     async def join_session(self, code: str, user: dict):
-        self._identity(user)
+        user_id, role = self._identity(user)
         async with self._mutate_room(code) as room:
             self._check_alive(room)
             previous = self._document(room)
+            joined = role == "student" and user_id not in room.participants
             user_id = self._join(room, user)
-            if len(previous["participants"]) != len(room.participants):
+            if joined:
                 await self._persist(room, previous)
-            await self._broadcast(room)
+                await self._broadcast_participant_joined(room, user_id)
             return self._snapshot(room, user_id)
 
     async def connect(self, code: str, user: dict, websocket):
-        self._identity(user)
+        user_id, role = self._identity(user)
         async with self._mutate_room(code) as room:
             self._check_alive(room)
             previous = self._document(room)
+            joined = role == "student" and user_id not in room.participants
             user_id = self._join(room, user)
-            if len(previous["participants"]) != len(room.participants):
+            if joined:
                 await self._persist(room, previous)
             await self.connections.add(room.room_code, user_id, websocket)
-            await self._broadcast(room)
-            return self._snapshot(room, user_id)
+            snapshot = self._snapshot(room, user_id)
+            try:
+                await self.connections.send(websocket, {"type": "state", "session": snapshot})
+            except Exception:
+                self.connections.remove(room.room_code, user_id, websocket)
+                raise
+            if joined:
+                await self._broadcast_participant_joined(room, user_id, exclude=websocket)
+            return snapshot
 
     async def disconnect(self, code: str, user_id: str, websocket):
         self.connections.remove(self.normalize_code(code), user_id, websocket)

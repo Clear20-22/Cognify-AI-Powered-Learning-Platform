@@ -170,6 +170,10 @@ const state = {
 room.emit({ type: "state", session: state });
 render();
 assert.equal(result.connection, "connected");
+room.emit({ type: "participant_joined", participant: { user_id: "student-2", name: "Student Two", score: 0, answered_count: 0 }, participant_count: 2 });
+render();
+assert.equal(result.session.participant_count, 2, "Compact join updates keep the class count live");
+assert.equal(result.session.leaderboard[0].user_id, "student-2", "Compact join updates add a new zero-score participant");
 result.submitAnswer(1);
 result.submitAnswer(0);
 render();

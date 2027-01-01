@@ -229,6 +229,17 @@ export function useLiveQuiz({ initialRoomCode = "" } = {}) {
           const pendingAction = actionPendingRef.current;
           if (pendingAction && (message.session.status === "finished" || (pendingAction.type === "advance" && message.session.question_index > pendingAction.question_index))) clearAction();
           if (!pendingRef.current || message.session.question?.id !== pendingRef.current.questionId || message.session.submitted_answer != null) clearPending();
+        } else if (message.type === "participant_joined") {
+          setSession((previous) => {
+            if (!previous || !message.participant || typeof message.participant.user_id !== "string") return previous;
+            const leaderboard = previous.leaderboard || [];
+            const exists = leaderboard.some((entry) => entry.user_id === message.participant.user_id);
+            return {
+              ...previous,
+              participant_count: Number.isInteger(message.participant_count) ? message.participant_count : previous.participant_count,
+              leaderboard: exists ? leaderboard : [...leaderboard, { ...message.participant, rank: leaderboard.length + 1 }],
+            };
+          });
         } else if (message.type === "answer_accepted") {
           if (pendingRef.current?.questionId === message.question_id) clearPending();
           setSession((previous) => previous?.question?.id === message.question_id ? { ...previous, submitted_answer: message.answer } : previous);

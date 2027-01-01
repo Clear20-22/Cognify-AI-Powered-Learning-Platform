@@ -86,7 +86,7 @@ async def run(base_url, teacher_token, student_tokens, concurrency, timeout):
                 started = time.perf_counter()
                 socket = await websockets.connect(
                     f"{ws_url}/{room_code}", open_timeout=timeout,
-                    close_timeout=2, max_size=2**20,
+                    close_timeout=2, max_size=2**20, ping_interval=20, ping_timeout=timeout,
                 )
                 await socket.send(json.dumps({"type": "authenticate", "token": token}))
                 message = json.loads(await asyncio.wait_for(socket.recv(), timeout))
@@ -112,6 +112,11 @@ async def run(base_url, teacher_token, student_tokens, concurrency, timeout):
                 print(f"Connect latency p95: {_percentile(latencies, 0.95):.1f}ms")
             raise RuntimeError(f"{len(failures)} of {STUDENT_COUNT} students failed to connect ({kinds})")
 
+        print(f"Connected students: {len(sockets)}/{STUDENT_COUNT}", flush=True)
+        print(f"Connect wall time: {connect_seconds:.3f}s", flush=True)
+        print(f"Connect latency p50: {statistics.median(latencies):.1f}ms", flush=True)
+        print(f"Connect latency p95: {_percentile(latencies, 0.95):.1f}ms", flush=True)
+
         room = await _api_request_async(
             f"{api_base}/sessions/{room_code}", teacher_token, timeout=timeout
         )
@@ -120,6 +125,18 @@ async def run(base_url, teacher_token, student_tokens, concurrency, timeout):
                 f"Expected {STUDENT_COUNT} distinct participants; server reported "
                 f"{room.get('participant_count')}"
             )
+
+        # Join deltas are expected while clients are connecting. Consume that
+        # backlog before timing the next authoritative room-state broadcast,
+        # as real browser clients keep their receive loop running throughout.
+        async def drain_join_updates(socket):
+            while True:
+                try:
+                    await asyncio.wait_for(socket.recv(), timeout=0.05)
+                except asyncio.TimeoutError:
+                    return
+
+        await asyncio.gather(*(drain_join_updates(socket) for socket in sockets))
 
         started = time.perf_counter()
         await _api_request_async(
@@ -135,14 +152,15 @@ async def run(base_url, teacher_token, student_tokens, concurrency, timeout):
                 if message.get("type") == "error":
                     raise RuntimeError(f"Live room broadcast failed: {message.get('code', 'unknown')}")
 
-        await asyncio.gather(*(wait_for_active_question(socket) for socket in sockets))
+        delivered = await asyncio.gather(
+            *(wait_for_active_question(socket) for socket in sockets), return_exceptions=True
+        )
         broadcast_seconds = time.perf_counter() - started
-
-        print(f"Connected students: {len(sockets)}/{STUDENT_COUNT}")
-        print(f"Connect wall time: {connect_seconds:.3f}s")
-        print(f"Connect latency p50: {statistics.median(latencies):.1f}ms")
-        print(f"Connect latency p95: {_percentile(latencies, 0.95):.1f}ms")
-        print(f"Question broadcast to all clients: {broadcast_seconds:.3f}s")
+        successes = sum(not isinstance(result, Exception) for result in delivered)
+        print(f"Question broadcast delivered: {successes}/{len(sockets)} in {broadcast_seconds:.3f}s", flush=True)
+        if successes != len(sockets):
+            kinds = ", ".join(sorted({type(result).__name__ for result in delivered if isinstance(result, Exception)}))
+            raise RuntimeError(f"Question broadcast reached {successes}/{len(sockets)} students ({kinds})")
     finally:
         await asyncio.gather(*(socket.close() for socket in sockets), return_exceptions=True)
         if session is not None:
