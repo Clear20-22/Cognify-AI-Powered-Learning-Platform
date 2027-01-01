@@ -253,6 +253,36 @@ class NotificationBroker:
         async with self._lock:
             return await self._load_history(user_id)
 
+    async def delete_user_data(self, user_id: str):
+        """Erase persisted notifications and push subscriptions for a deleted account."""
+        if self.ensure_started is not None:
+            await self.ensure_started()
+        async with self._lock:
+            if self.repository is not None:
+                try:
+                    await self.repository.initialize()
+                    await self.repository.delete_notifications(user_id)
+                except Exception as exc:
+                    raise LiveQuizError(503, "storage_unavailable", "Account notifications could not be removed.") from exc
+            self._history.pop(user_id, None)
+            connections = list(self._connections.pop(user_id, {}).values())
+            for connection in connections:
+                self._sockets.pop(id(connection.websocket), None)
+            if self.push_service is not None:
+                await self.push_service.delete_user_subscriptions(user_id)
+            if self.event_bus is not None:
+                await self.event_bus.publish("notification_user_deleted", user_id=user_id)
+        await asyncio.gather(*(_close(connection.websocket, code=4001) for connection in connections))
+
+    async def forget_remote_user(self, user_id: str):
+        """Clear this worker's in-memory notification state after a remote deletion."""
+        async with self._lock:
+            self._history.pop(user_id, None)
+            connections = list(self._connections.pop(user_id, {}).values())
+            for connection in connections:
+                self._sockets.pop(id(connection.websocket), None)
+        await asyncio.gather(*(_close(connection.websocket, code=4001) for connection in connections))
+
     async def dismiss(self, user_id, notification_ids):
         if self.ensure_started is not None:
             await self.ensure_started()

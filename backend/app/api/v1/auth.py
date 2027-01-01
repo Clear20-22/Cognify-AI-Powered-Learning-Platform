@@ -372,6 +372,7 @@ async def export_account(
 @router.post("/delete", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_account(
     request: DeleteAccountRequest,
+    http_request: Request,
     current_user: dict = Depends(get_current_active_user),
     user_service: UserService = Depends(get_user_service),
 ):
@@ -381,6 +382,14 @@ async def delete_account(
         await user_service.delete_account(user_id, request.password)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    try:
+        from app.api.v1.live import get_live_service
+
+        await get_live_service(http_request).notifications.delete_user_data(user_id)
+    except Exception as exc:
+        # Account deletion already succeeded. Avoid leaking private details or
+        # turning it into a misleading retryable response after that point.
+        logger.error("Deleted account notification cleanup failed (%s)", type(exc).__name__)
 
 
 @router.post("/password-reset/request")

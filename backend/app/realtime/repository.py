@@ -48,6 +48,7 @@ class LiveRepository(Protocol):
     async def load_notifications(self, user_id: str, limit: int = 50) -> list[dict]: ...
     async def save_notification(self, recipient_ids, notification: dict, history_size: int = 50): ...
     async def dismiss_notifications(self, user_id: str, notification_ids: list[str] | None) -> list[dict]: ...
+    async def delete_notifications(self, user_id: str): ...
 
 
 class UnavailableLiveRepository:
@@ -80,6 +81,9 @@ class UnavailableLiveRepository:
         await self.initialize()
 
     async def dismiss_notifications(self, user_id: str, notification_ids: list[str] | None) -> list[dict]:
+        await self.initialize()
+
+    async def delete_notifications(self, user_id: str):
         await self.initialize()
 
 
@@ -159,6 +163,10 @@ class MemoryLiveRepository:
                 if notification_ids is not None and item.get("id") not in dismissed
             ]
             return deepcopy(record["notifications"])
+
+    async def delete_notifications(self, user_id: str):
+        async with self._lock:
+            self._notifications.pop(user_id, None)
 
 
 class MongoLiveRepository:
@@ -248,3 +256,6 @@ class MongoLiveRepository:
             projection={"_id": 0, "notifications": 1}, return_document=ReturnDocument.AFTER,
         )
         return deepcopy(document.get("notifications", [])) if document else []
+
+    async def delete_notifications(self, user_id: str):
+        await self.notifications.delete_one({"_id": user_id})
